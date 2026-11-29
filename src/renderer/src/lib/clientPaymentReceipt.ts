@@ -1,4 +1,4 @@
-import { printFullHtmlDocument } from './nativePrint'
+import { openPrintManager } from './printManager'
 
 const esc = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 const money = (value: number) => `${Number(value || 0).toFixed(3)} DT`
@@ -16,7 +16,7 @@ async function printReceipt(title: string, common: Common, rows: Array<{ label: 
     ${common.note ? `<div class="note"><div class="label">Note</div>${esc(common.note)}</div>` : ''}
     <div class="signatures"><div class="line">Signature client</div><div class="line">Cachet et signature</div></div><div class="footer">Document généré par ${esc(company)} — Conservez ce reçu comme justificatif de paiement.</div>
   </div></body></html>`
-  return printFullHtmlDocument(html, { pageSize: 'A4', settingsKey: 'impression_printer_a4', printKind: 'document' })
+  return openPrintManager({ html, defaultPageSize: 'A4', settingsKey: 'impression_printer_a4', printKind: 'document', preferQuick: true })
 }
 
 export const printAdvanceReceipt = (d: Common & { produit: string; montant: number; modePaiement: string; reference?: string }) => printReceipt('REÇU D’AVANCE CLIENT', d, [

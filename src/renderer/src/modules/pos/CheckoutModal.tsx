@@ -4,6 +4,7 @@ import type { CartItem, Client, ModePaiement, Vente } from '../../lib/types'
 import { formatPrice, generateId, generateVenteNumber } from '../../lib/utils'
 import { X, CreditCard, Banknote, FileCheck, Layers, FileText, ChevronDown, ChevronUp, Printer, Package, Gift, ScanLine, WalletCards } from 'lucide-react'
 import TicketModal from './TicketModal'
+import QuickTicketPrintButton from '../../components/QuickTicketPrintButton'
 import DocumentPreviewModal from './DocumentPreviewModal'
 import ClientPicker, { clientFromRecord, emptyClientForm, type ClientFormValue } from '../../components/ClientPicker'
 import { runAction } from '../../lib/apiCall'
@@ -306,11 +307,12 @@ export default function CheckoutModal({ items, total, sousTotal, totalRemises, i
                 <div className="text-green-600 text-sm mt-1">Monnaie rendue : <strong className="font-price">{formatPrice(monnaieRendue)}</strong></div>
               )}
             </div>
+            <QuickTicketPrintButton key={venteEnregistree.id} vente={venteEnregistree} items={items}/>
             <button
               onClick={() => setShowTicket(true)}
               className="w-full bg-muted hover:bg-accent-50 border border-border hover:border-accent-400 text-text-primary font-semibold py-2.5 rounded-xl transition-colors text-sm flex items-center justify-center gap-2"
             >
-              <Printer size={15} /> Imprimer Ticket
+              <Printer size={15} /> Aperçu / réglages du ticket
             </button>
             {hasItemsF && (
               <button

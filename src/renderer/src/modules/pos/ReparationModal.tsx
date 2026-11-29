@@ -7,6 +7,7 @@ import ClientPicker, { emptyClientForm, type ClientFormValue } from '../../compo
 import InventoryProductPickerModal from '../../components/InventoryProductPickerModal'
 import { openPrintManager } from '../../lib/printManager'
 import { printLabelHtml } from '../../lib/nativePrint'
+import QuickDocumentPrintButton from '../../components/QuickDocumentPrintButton'
 import { SML_TICKET_LOGO_DATA_URL } from '../../assets/sml-ticket-logo-data'
 import { X, Plus, Trash2, Monitor, Bike, Smartphone, Printer as PrinterIcon, Wrench, PackageSearch, CheckCircle, Tag } from 'lucide-react'
 
@@ -23,18 +24,23 @@ interface CreatedRepairPrintData {
 
 const esc = (value: unknown) => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
-function printCompactRepairLabel(data: CreatedRepairPrintData) {
+function compactRepairHtml(data: CreatedRepairPrintData) {
   const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><title>${esc(data.numero)}</title><style>
   @page{size:40mm 20mm;margin:0}*{box-sizing:border-box}html,body{width:40mm;height:20mm;margin:0;overflow:hidden;font-family:Arial,sans-serif;color:#000}.ticket{width:40mm;height:20mm;padding:1.2mm 1.5mm;display:flex;flex-direction:column;justify-content:center}.name{font-size:9pt;font-weight:800;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.phone{font-size:8pt;font-weight:600;margin-top:.8mm}.total{font-size:12pt;font-weight:900;margin-top:1.5mm;border-top:.35mm solid #000;padding-top:1mm}</style></head><body><div class="ticket">
   <div class="name">${esc(data.clientNom || 'Client')}</div><div class="phone">Tél: ${esc(data.clientTel || '—')}</div><div class="total">${data.totalFinal.toFixed(3)} DT</div>
   </div></body></html>`
+  return html
+}
+
+function printCompactRepairLabel(data: CreatedRepairPrintData) {
+  const html = compactRepairHtml(data)
   openPrintManager({
     html, printKind: 'label', defaultPageSize: '40x20mm', settingsKey: 'impression_printer_label',
     labelConfig: { labelEngine: 'html', widthMm: 40, heightMm: 20 },
   })
 }
 
-function printFicheReparation(data: CreatedRepairPrintData) {
+function ficheReparationHtml(data: CreatedRepairPrintData) {
   const dateStr = new Date(data.createdAt).toLocaleString('fr-TN')
   const piecesHtml = data.pieces.length
     ? `<div class="section"><div class="section-title">Pièces / composants</div>${data.pieces.map(p => `<div class="item"><span>${esc(p.designation)}</span><strong>x${p.quantite}</strong></div>`).join('')}</div>`
@@ -48,7 +54,11 @@ function printFicheReparation(data: CreatedRepairPrintData) {
   ${piecesHtml}
   <div class="summary">${data.acompte > 0 ? `<div class="row"><span>Acompte</span><strong>${data.acompte.toFixed(3)} DT</strong></div><div class="row"><span>Reste à payer</span><strong>${reste.toFixed(3)} DT</strong></div>` : ''}<div class="row grand"><span>TOTAL</span><span>${data.totalFinal.toFixed(3)} DT</span></div></div>
   ${data.operateur ? `<div class="footer">Pris en charge par ${esc(data.operateur)}<br>` : '<div class="footer">'}Merci pour votre confiance</div></body></html>`
-  void printLabelHtml(html, '80mm')
+  return html
+}
+
+function printFicheReparation(data: CreatedRepairPrintData) {
+  void printLabelHtml(ficheReparationHtml(data), '80mm')
 }
 
 const APPAREILS: { id: TypeAppareil; label: string; icon: React.ReactNode }[] = [
@@ -216,6 +226,8 @@ export default function ReparationModal({ onClose }: { onClose: () => void }) {
           </div>
           <div className="p-6 space-y-3">
             <p className="text-xs font-bold uppercase tracking-wide text-text-muted">Choisir le format d’impression</p>
+            <QuickDocumentPrintButton jobKey={`repair-label-${createdRepair.numero}`} label="Rapide · ticket compact" settingsKey="impression_printer_label" pageSize="40x20mm" prepareHtml={async () => compactRepairHtml(createdRepair)}/>
+            <QuickDocumentPrintButton jobKey={`repair-receipt-${createdRepair.numero}`} label="Rapide · reçu POS complet" settingsKey="impression_printer_ticket" pageSize="80mm" prepareHtml={async () => ficheReparationHtml(createdRepair)}/>
             <button type="button" onClick={() => printCompactRepairLabel(createdRepair)} className="w-full rounded-xl border border-border p-4 text-left hover:border-accent-500 hover:bg-accent-50 transition-colors flex items-center gap-4">
               <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-purple-100 text-purple-700"><Tag size={21} /></span>
               <span><strong className="block text-sm">Imprimer — Ticket compact Gainscha</strong><span className="block mt-1 text-xs text-text-muted">Nom client · téléphone · total client uniquement</span></span>

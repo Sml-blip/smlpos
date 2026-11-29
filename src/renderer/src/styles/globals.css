@@ -326,3 +326,14 @@ input, textarea, select {
 [data-agent-theme="material-expressive"] .hover\:bg-accent-600:hover { color: #FFFFFF !important; }
 
 [data-agent-theme="material-expressive"] button:active { transform: scale(0.97); }
+@keyframes quick-ticket-nudge {
+  0%, 75%, 100% { transform: translateY(0); }
+  82% { transform: translateY(-3px); }
+  90% { transform: translateY(1px); }
+}
+.quick-ticket-print[data-idle="true"] .quick-ticket-icon {
+  animation: quick-ticket-nudge 2.8s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .quick-ticket-print .quick-ticket-icon { animation: none !important; }
+}

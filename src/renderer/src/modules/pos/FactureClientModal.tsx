@@ -5,6 +5,8 @@ import { formatPrice, generateId } from '../../lib/utils'
 import { runAction } from '../../lib/apiCall'
 import { X, FileText, Printer, CheckCircle } from 'lucide-react'
 import PrintDialog from '../../components/PrintDialog'
+import QuickDocumentPrintButton from '../../components/QuickDocumentPrintButton'
+import { renderFullPrintHtml } from '../../lib/savedDocumentPrintHtml'
 import ClientPicker, { emptyClientForm, type ClientFormValue } from '../../components/ClientPicker'
 
 const api = window.api
@@ -138,6 +140,7 @@ export default function FactureClientModal({ items, vente, onClose, onSuccess, i
                 Client : <strong>{clientForm.nom}</strong><br />
                 Montant TTC : <strong className="font-price">{formatPrice(totalTTC)}</strong>
               </p>
+              <div className="mb-3"><QuickDocumentPrintButton jobKey={`legacy-invoice-${factureNumero}`} prepareHtml={async () => renderFullPrintHtml(printPreview)}/></div>
               <div className="flex gap-3">
                 <button type="button" onClick={onClose} className="flex-1 bg-muted hover:bg-border text-text-primary font-semibold py-2.5 rounded-xl transition-colors text-sm">
                   Fermer
@@ -148,7 +151,7 @@ export default function FactureClientModal({ items, vente, onClose, onSuccess, i
                   className="flex-1 bg-accent-500 hover:bg-accent-600 text-text-primary font-bold py-2.5 rounded-xl transition-colors text-sm flex items-center justify-center gap-2"
                 >
                   <Printer size={15} />
-                  Imprimer
+                  Aperçu / réglages
                 </button>
               </div>
             </div>

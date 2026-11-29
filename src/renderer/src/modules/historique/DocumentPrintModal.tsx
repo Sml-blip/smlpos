@@ -5,6 +5,8 @@ import { normalizeInvoiceLine, applyTotalsToDoc } from '../../lib/invoiceLineCal
 import type { InvoiceLineData } from '../../components/InvoicePrintTemplate'
 import InvoicePrintTemplate from '../../components/InvoicePrintTemplate'
 import PrintDialog from '../../components/PrintDialog'
+import QuickDocumentPrintButton from '../../components/QuickDocumentPrintButton'
+import { savedDocumentPrintHtml } from '../../lib/savedDocumentPrintHtml'
 import PinUnlockModal from '../../components/PinUnlockModal'
 import InvoiceEditModal from '../../components/InvoiceEditModal'
 
@@ -142,6 +144,7 @@ export default function DocumentPrintModal({ doc, onClose }: Props) {
           <div className="flex justify-between"><span className="text-text-muted">Total TTC</span><span className="font-price font-bold">{docState.total_ttc.toFixed(3)} DT</span></div>
         </div>
         <div className="flex flex-col gap-2 px-5 pb-5">
+          <QuickDocumentPrintButton key={docState.id} jobKey={`saved-document-${docState.id}`} prepareHtml={() => savedDocumentPrintHtml(docState.id)} disabled={BLOCKED_STATUTS.has(docState.statut)}/>
           <button type="button" onClick={() => setShowPrint(true)}
             className="w-full flex items-center justify-center gap-2 bg-accent-500 hover:bg-accent-600 font-bold py-2.5 rounded-xl text-sm">
             <Printer size={14} /> Imprimer

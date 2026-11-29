@@ -1,6 +1,7 @@
 import { Printer, X } from 'lucide-react'
 import { printFullHtmlDocument } from '../../lib/nativePrint'
 import { buildReceiptTicketHtml } from '../../lib/ticketHtml'
+import QuickTicketPrintButton from '../../components/QuickTicketPrintButton'
 import type { CartItem, Vente } from '../../lib/types'
 
 interface Props {
@@ -44,6 +45,7 @@ export default function TicketModal({ vente, items, onClose }: Props) {
           </div>
         </div>
 
+        <div className="px-5 pt-3"><QuickTicketPrintButton key={vente.id} vente={vente} items={items}/></div>
         <div className="flex gap-3 px-5 py-4 border-t border-border">
           <button
             onClick={onClose}
@@ -56,7 +58,7 @@ export default function TicketModal({ vente, items, onClose }: Props) {
             className="flex-1 bg-accent-500 hover:bg-accent-600 text-text-primary font-bold py-2.5 rounded-xl transition-colors text-sm flex items-center justify-center gap-2"
           >
             <Printer size={15} />
-            Print ticket
+            Réglages d’impression
           </button>
         </div>
       </div>

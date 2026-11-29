@@ -88,6 +88,7 @@ export const LABEL_SETTING_KEYS = [
 ] as const
 
 export interface PrintJob {
+  preferQuick?: boolean
   html: string
   printKind?: PrintKind
   defaultPageSize?: NativePageSize

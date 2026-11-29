@@ -6,6 +6,8 @@ import { loadData, runAction } from '../../lib/apiCall'
 import { X, Printer, CheckCircle, FileText, Edit2 } from 'lucide-react'
 import InvoicePrintTemplate from '../../components/InvoicePrintTemplate'
 import PrintDialog from '../../components/PrintDialog'
+import QuickDocumentPrintButton from '../../components/QuickDocumentPrintButton'
+import { savedDocumentPrintHtml } from '../../lib/savedDocumentPrintHtml'
 import type { InvoiceCompanySettings, InvoiceDocData, InvoiceLineData } from '../../components/InvoicePrintTemplate'
 import {
   applyTotalsToDoc,
@@ -289,6 +291,12 @@ export default function DocumentPreviewModal({
     }, { setLoading })
   }
 
+  const prepareQuickPrint = async () => {
+    await ensureDocument()
+    if (!docIdRef.current) throw new Error('Le document doit être enregistré avant impression')
+    return savedDocumentPrintHtml(docIdRef.current)
+  }
+
   if (showPrintDialog) {
     return (
       <PrintDialog
@@ -344,15 +352,20 @@ export default function DocumentPreviewModal({
           <p className="text-sm text-text-secondary mb-1">N° :</p>
           <p className="font-bold text-lg text-text-primary mb-6">{docNumero}</p>
           <div className="flex flex-col gap-2">
+            <QuickDocumentPrintButton jobKey={`pos-doc-${vente.id}-${typeDoc}`} prepareHtml={prepareQuickPrint}
+              disabled={loading} onBusyChange={setLoading}/>
             <button type="button" onClick={() => { setShowPinForEdit(true); setDocCreated(false) }}
+              disabled={loading}
               className="w-full flex items-center justify-center gap-2 bg-muted hover:bg-border font-semibold py-2.5 rounded-xl text-sm">
               <Edit2 size={14} /> Modifier
             </button>
             <button type="button" onClick={() => setShowPrintDialog(true)}
+              disabled={loading}
               className="w-full flex items-center justify-center gap-2 bg-accent-500 hover:bg-accent-600 font-bold py-2.5 rounded-xl text-sm">
-              <Printer size={14} /> Imprimer
+              <Printer size={14} /> Aperçu / réglages
             </button>
             <button type="button" onClick={onSuccess}
+              disabled={loading}
               className="w-full text-text-secondary hover:text-text-primary py-2 text-sm">
               Fermer
             </button>
@@ -373,7 +386,7 @@ export default function DocumentPreviewModal({
               {docLabel}
             </h2>
           </div>
-          <button onClick={onClose} className="text-text-muted hover:text-text-primary">
+          <button onClick={onClose} disabled={loading} className="text-text-muted hover:text-text-primary">
             <X size={18} />
           </button>
         </div>
@@ -382,7 +395,7 @@ export default function DocumentPreviewModal({
           {/* Left: editable client fields */}
           <div className="w-72 flex-shrink-0 p-5 space-y-4">
             <h3 className="text-xs font-semibold text-text-secondary uppercase tracking-wider">Informations client</h3>
-            <ClientPicker value={clientForm} onChange={setClientForm} required />
+            <fieldset disabled={loading}><ClientPicker value={clientForm} onChange={setClientForm} required /></fieldset>
 
             {/* Lines summary */}
             <div className="bg-muted rounded-lg p-3 text-xs text-text-secondary">
@@ -419,11 +432,14 @@ export default function DocumentPreviewModal({
           <button
             type="button"
             onClick={onClose}
+            disabled={loading}
             className="bg-muted hover:bg-border text-text-primary font-semibold px-4 py-2.5 rounded-xl transition-colors text-sm"
           >
             Annuler
           </button>
           <div className="flex-1" />
+          <QuickDocumentPrintButton jobKey={`pos-doc-${vente.id}-${typeDoc}`} prepareHtml={prepareQuickPrint}
+            disabled={loading || lignesItems.length === 0} onBusyChange={setLoading}/>
           <button
             type="button"
             onClick={handleConfirm}
@@ -440,7 +456,7 @@ export default function DocumentPreviewModal({
             className="flex items-center gap-2 bg-accent-500 hover:bg-accent-600 text-text-primary font-bold px-5 py-2.5 rounded-xl transition-colors text-sm disabled:opacity-50"
           >
             <Printer size={14} />
-            {loading ? 'En cours...' : 'Imprimer'}
+            {loading ? 'En cours...' : 'Aperçu / réglages'}
           </button>
         </div>
       </div>
