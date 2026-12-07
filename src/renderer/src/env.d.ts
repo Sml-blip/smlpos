@@ -93,6 +93,15 @@ interface Window {
     produitsUpdate: (id: string, p: unknown) => Promise<unknown>
     produitsDelete: (id: string) => Promise<unknown>
     produitsAdjustStock: (id: string, delta: number) => Promise<unknown>
+    inventory: {
+      export: (filter: string) => Promise<import('./lib/types').Produit[]>
+      create: (filter: string) => Promise<{ id: string; created_at: string; rows: import('./lib/types').Produit[] }>
+      list: () => Promise<{ id: string; created_at: string }[]>
+      get: (id: string) => Promise<{ id: string; created_at: string; rows: import('./lib/types').Produit[] }>
+      cancel: (id: string) => Promise<void>
+      preview: (id: string, rows: {id: string; delta: number}[]) => Promise<import('./lib/inventoryExport').CorrectionRow[]>
+      apply: (id: string, rows: import('./lib/inventoryExport').CorrectionRow[]) => Promise<import('./lib/inventoryExport').CorrectionRow[]>
+    }
     produitsBulkInsert: (produits: unknown[]) => Promise<unknown>
     produitsBulkImport: (payload: {
       produits: unknown[]

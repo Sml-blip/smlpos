@@ -74,6 +74,15 @@ const api = {
   produitsUpdate: (id: string, p: unknown) => ipcRenderer.invoke('produits:update', id, p),
   produitsDelete: (id: string) => ipcRenderer.invoke('produits:delete', id),
   produitsAdjustStock: (id: string, delta: number) => ipcRenderer.invoke('produits:adjustStock', id, delta),
+  inventory: {
+    export: (filter: string) => ipcRenderer.invoke('inventory:export', filter),
+    create: (filter: string) => ipcRenderer.invoke('inventory:create', filter),
+    list: () => ipcRenderer.invoke('inventory:list'),
+    get: (id: string) => ipcRenderer.invoke('inventory:get', id),
+    cancel: (id: string) => ipcRenderer.invoke('inventory:cancel', id),
+    preview: (id: string, rows: unknown[]) => ipcRenderer.invoke('inventory:preview', id, rows),
+    apply: (id: string, rows: unknown[]) => ipcRenderer.invoke('inventory:apply', id, rows),
+  },
   produitsBulkInsert: (produits: unknown[]) => ipcRenderer.invoke('produits:bulkInsert', produits),
   produitsBulkImport: (payload: unknown) => ipcRenderer.invoke('produits:bulkImport', payload),
 

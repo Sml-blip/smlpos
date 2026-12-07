@@ -26,7 +26,7 @@ import {
   AlertTriangle, Filter, X, Check, RefreshCw, BarChart2,
   ChevronUp, ChevronDown, ArrowUpDown, Tag, Barcode, Printer
 } from 'lucide-react'
-import * as XLSX from 'xlsx'
+import InventoryExportModal from '../../components/InventoryExportModal'
 
 const api = window.api
 
@@ -506,27 +506,8 @@ export default function InventaireTab() {
     if (importRef.current) importRef.current.value = ''
   }
 
-  // Export Excel
-  const handleExport = () => {
-    const rows = produits.map(p => ({
-      'Référence': p.reference,
-      'Code Barre': p.code_barre || '',
-      'Nom': p.nom,
-      'Description': p.description || '',
-      'Catégorie': p.categorie,
-      'Type': p.type,
-      'Prix Achat': p.prix_achat ?? '',
-      'Prix Vente': p.prix_vente,
-      'TVA (%)': p.tva_taux ?? 0,
-      'Stock Actuel': p.stock_actuel,
-      'Stock Minimum': p.stock_minimum,
-      'Fournisseur': p.fournisseur || '',
-    }))
-    const ws = XLSX.utils.json_to_sheet(rows)
-    const wb = XLSX.utils.book_new()
-    XLSX.utils.book_append_sheet(wb, ws, 'Inventaire')
-    XLSX.writeFile(wb, `inventaire-${new Date().toISOString().slice(0, 10)}.xlsx`)
-  }
+  const [exportOpen, setExportOpen] = useState(false)
+  const handleExport = () => setExportOpen(true)
 
   const f = (key: keyof ProductFormData, val: string | boolean) => {
     setFormData(prev => ({ ...prev, [key]: val }))
@@ -595,6 +576,7 @@ export default function InventaireTab() {
 
   return (
     <div className="h-full flex flex-col overflow-hidden">
+      {exportOpen && <InventoryExportModal onClose={() => setExportOpen(false)} onUpdated={() => void loadProduits(true)} />}
       {/* Notification */}
       {notification && (
         <div className={cn(

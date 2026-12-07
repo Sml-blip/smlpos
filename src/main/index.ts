@@ -2,6 +2,7 @@ import { app, shell, BrowserWindow, ipcMain, Menu, dialog, nativeImage } from 'e
 import type { NativeImage } from 'electron'
 import { join, extname, basename } from 'path'
 import { randomUUID } from 'crypto'
+import { inventoryService } from './inventoryCorrection'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'fs'
 import { execFile } from 'child_process'
 import { promisify } from 'util'
@@ -2056,6 +2057,20 @@ function setupIpcHandlers() {
     addActivityLog({ action: 'STOCK_ADJUSTED', details: { id, delta } })
     enqueueProductSnapshot(id)
     return result
+  })
+
+  const inventory = inventoryService(db)
+  ipcMain.handle('inventory:export', (_e, filter) => inventory.products(filter))
+  ipcMain.handle('inventory:create', (_e, filter) => inventory.create(filter))
+  ipcMain.handle('inventory:list', () => inventory.list())
+  ipcMain.handle('inventory:get', (_e, id) => inventory.get(id))
+  ipcMain.handle('inventory:cancel', (_e, id) => inventory.cancel(id))
+  ipcMain.handle('inventory:preview', (_e, id, changes) => inventory.preview(id, changes))
+  ipcMain.handle('inventory:apply', (_e, id, changes) => {
+    const rows = inventory.apply(id, changes)
+    for (const row of rows) enqueueProductSnapshot(row.id)
+    addActivityLog({ action: 'INVENTORY_CORRECTION', details: { session_id: id, products: rows } })
+    return rows
   })
 
   // ─── Serial Numbers ───────────────────────────────────────────────────────
