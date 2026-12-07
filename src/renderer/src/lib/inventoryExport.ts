@@ -27,7 +27,13 @@ export function inventoryWorkbook(rows: Produit[], sessionId?: string): string {
   // SheetJS CE does not export custom styles/panes. Use its public ZIP API to
   // finish the template without introducing another runtime dependency.
   const zip = XLSX.CFB.read(XLSX.write(book, {type:'base64', bookType:'xlsx'}), {type:'base64'})
-  const decode = (name: string) => new TextDecoder().decode(XLSX.CFB.find(zip, '/' + name)!.content as Uint8Array)
+  const decode = (name: string) => {
+    const entry = XLSX.CFB.find(zip, '/' + name)
+    if (!entry) throw new Error(`Fichier Excel incomplet : ${name}`)
+    // CFB returns Buffer in Node but can return number[] in the renderer.
+    // A TypeScript cast does not convert that array into a BufferSource.
+    return new TextDecoder().decode(Uint8Array.from(entry.content as ArrayLike<number>))
+  }
   const put = (name: string, xml: string) => XLSX.CFB.utils.cfb_add(zip, '/' + name, new TextEncoder().encode(xml))
   put('xl/styles.xml', `<?xml version="1.0" encoding="UTF-8"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0.000"/></numFmts><fonts count="2"><font><sz val="10"/><name val="Arial"/></font><font><b/><sz val="10"/><name val="Arial"/></font></fonts><fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE8EEF5"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFF3CD"/></patternFill></fill></fills><borders count="2"><border/><border><left style="thin"><color rgb="FF777777"/></left><right style="thin"><color rgb="FF777777"/></right><top style="thin"><color rgb="FF777777"/></top><bottom style="thin"><color rgb="FF777777"/></bottom></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="5"><xf numFmtId="0" fontId="0" fillId="0" borderId="1" applyAlignment="1"><alignment vertical="center"/></xf><xf numFmtId="0" fontId="1" fillId="2" borderId="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf><xf numFmtId="164" fontId="0" fillId="0" borderId="1" applyNumberFormat="1"/><xf numFmtId="0" fontId="0" fillId="3" borderId="1"/><xf numFmtId="0" fontId="1" fillId="2" borderId="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`)
   let xml = decode('xl/worksheets/sheet1.xml')

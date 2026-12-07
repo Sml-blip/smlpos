@@ -92,3 +92,19 @@ test('quick Excel and PDF follow the provided eight-column layout',()=>{
   const html=inventoryPdf([{...rows[0],nom:'<script>alert(1)</script>'}],true)
   assert.match(html,/&lt;script&gt;/);assert.match(html,/ECART/);assert.match(html,/A4 landscape/)
 })
+
+test('browser CFB number-array content is converted to bytes before TextDecoder',()=>{
+  const {service}=fixture(),session=service.create('F')
+  const originalFind=XLSX.CFB.find
+  XLSX.CFB.find=(zip,path)=>{
+    const entry=originalFind(zip,path)
+    return entry ? {...entry,content:Array.from(entry.content)} : entry
+  }
+  try {
+    for(const id of [undefined,session.id]) {
+      const book=XLSX.read(inventoryWorkbook(session.rows,id),{type:'base64'})
+      assert.equal(book.Sheets.Inventaire.A2.v,'001234')
+      assert.equal(book.Sheets.Inventaire[id?'I2':'H2'].v,100)
+    }
+  } finally { XLSX.CFB.find=originalFind }
+})
