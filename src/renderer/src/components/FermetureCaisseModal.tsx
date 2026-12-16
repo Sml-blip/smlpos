@@ -165,6 +165,10 @@ export default function FermetureCaisseModal({ onClose }: Props) {
           operations: summary?.operations ?? [],
         },
       })
+      const invoice = (result as { dailyInvoice?: { success?: boolean; skipped?: boolean; updated?: boolean; numero?: string } } | undefined)?.dailyInvoice
+      if (invoice?.success && !invoice.skipped && invoice.numero) {
+        showToast('success', `Facture journalière ${invoice.numero} ${invoice.updated ? 'mise à jour' : 'créée et confirmée'} automatiquement — Client Passager`)
+      }
       const treasuryTransfer = await api.caisseInterneTransferShift(currentShift.id) as { pending?: boolean; montant?: number }
       if (treasuryTransfer?.pending) {
         window.dispatchEvent(new CustomEvent('smlpos:treasury-movements-changed'))
@@ -206,7 +210,7 @@ export default function FermetureCaisseModal({ onClose }: Props) {
               <div className="flex justify-between"><span className="text-emerald-100">Sorties</span><strong>{formatPrice(displayedMoneyOut)}</strong></div>
               <div className="flex justify-between border-t border-white/25 pt-2"><span>Résultat hors fond</span><strong>{formatPrice(displayedNet)}</strong></div>
             </div>
-            <p className="mt-auto pt-6 text-xs text-emerald-100">Le rapport est conservé hors fonds dans Documents → Rapports de caisse.{!isMorningClosure && ' Le rapport Total journée a aussi été généré.'} La facture journalière reste indépendante.</p>
+            <p className="mt-auto pt-6 text-xs text-emerald-100">Le rapport est conservé hors fonds dans Documents → Rapports de caisse.{!isMorningClosure && ' Le rapport Total journée est disponible. La facture journalière est confirmée automatiquement si des ventes F sont éligibles.'}</p>
             <button onClick={finishClosure} className="mt-4 flex items-center justify-center gap-2 rounded-xl bg-white text-teal-800 py-2.5 font-bold"><Play size={15}/> Continuer vers le choix</button>
           </aside>
           <section className="min-h-0 flex flex-col">
@@ -242,7 +246,7 @@ export default function FermetureCaisseModal({ onClose }: Props) {
           <div className={`lg:col-span-2 flex items-start gap-2 p-3 rounded-xl text-xs ${isMorningClosure ? 'bg-blue-50 border border-blue-200 text-blue-900' : 'bg-teal-50 border border-teal-200 text-teal-900'}`}>
             <FileText size={14} className="flex-shrink-0 mt-0.5" />
             <span>
-              <><strong>Rapport de caisse {isMorningClosure ? 'matin' : 'soir'}</strong> — {isMorningClosure ? 'il sera conservé en aperçu non imprimable.' : 'la clôture crée le rapport final imprimable Matin + Soir + Total.'} La facture journalière Client Passager reste séparée.</>
+              <><strong>Rapport de caisse {isMorningClosure ? 'matin' : 'soir'}</strong> — {isMorningClosure ? 'il sera conservé en aperçu non imprimable. Aucune facture n’est créée le matin.' : 'rapport final Matin + Soir + Total et facture journalière Client Passager confirmée automatiquement, sans demande supplémentaire. NF et ventes déjà facturées exclus.'}</>
             </span>
           </div>
 

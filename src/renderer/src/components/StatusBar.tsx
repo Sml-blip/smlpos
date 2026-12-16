@@ -368,7 +368,7 @@ export default function StatusBar() {
                 <p className="text-[11px] text-text-secondary mt-1 leading-relaxed">
                   Alerte prévue à <strong>{activeReminderTime}</strong>. {isMorningShift
                     ? 'La clôture du matin ne crée aucune facture.'
-                    : 'La clôture du soir crée aussi le rapport Total journée. La facture journalière reste indépendante.'}
+                    : 'La clôture du soir crée le rapport Total journée et confirme automatiquement la facture journalière Client Passager (ventes F non facturées).'}
                 </p>
                 <div className="mt-2 flex items-center justify-between gap-3">
                   <span className="text-[10px] text-text-muted truncate">

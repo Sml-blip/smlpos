@@ -1288,6 +1288,7 @@ function setupIpcHandlers() {
     }
     const reportInput = data.rapport && typeof data.rapport === 'object' ? data.rapport as Record<string, unknown> : null
     let savedReport: Record<string, unknown> | null = null
+    let dailyInvoice: ReturnType<typeof createDailyFactureF> | null = null
 
     db.transaction(() => {
       db.prepare(`
@@ -1321,10 +1322,18 @@ function setupIpcHandlers() {
         `).run(report)
         savedReport = report
       }
+      // Confirm the daily invoice in the same local transaction as the evening
+      // closure. No extra renderer confirmation, cash entry or stock movement.
+      const sessionType = shift.session_type ?? reportInput?.session_type
+      if (sessionType === 'SOIR') {
+        const businessDate = new Date(String(shift.started_at)).toLocaleDateString('en-CA')
+        dailyInvoice = createDailyFactureF(businessDate)
+        if (!dailyInvoice.success) throw new Error(`Clôture non enregistrée : création de la facture journalière impossible. ${dailyInvoice.error}`)
+      }
     })()
     addActivityLog({ shift_id: id, operateur: String(shift.operateur_nom ?? ''), action: 'SHIFT_CLOSED', details: { ...closeData, rapport_numero: (savedReport as Record<string, unknown> | null)?.numero } })
     enqueueSync('shifts', 'UPDATE', closeData)
-    return { success: true, report: savedReport }
+    return { success: true, report: savedReport, dailyInvoice }
   })
 
   const normalizeCashReport = (row: Record<string, unknown>): Record<string, unknown> => {
@@ -1545,7 +1554,7 @@ function setupIpcHandlers() {
   })
 
   /** End-of-day: merge all eligible F sales for a local calendar day into one daily invoice. */
-  ipcMain.handle('documents:createDailyFactureF', (_e, requestedDate?: string) => {
+  function createDailyFactureF(requestedDate?: string) {
     try {
       const todayLocal = new Date().toLocaleDateString('en-CA')
       const targetDate = /^\d{4}-\d{2}-\d{2}$/.test(requestedDate ?? '') ? requestedDate! : todayLocal
@@ -1772,7 +1781,9 @@ function setupIpcHandlers() {
     } catch (e) {
       return { success: false, error: String(e) }
     }
-  })
+  }
+
+  ipcMain.handle('documents:createDailyFactureF', (_e, requestedDate?: string) => createDailyFactureF(requestedDate))
 
   ipcMain.handle('documents:listMissingDailyFactureFDays', (_e, from?: string, to?: string) => {
     const todayLocal = new Date().toLocaleDateString('en-CA')
