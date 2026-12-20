@@ -1,4 +1,5 @@
 import Database from 'better-sqlite3'
+import { installProductCosts } from './productMargins'
 import { join } from 'path'
 import { existsSync, mkdirSync, readFileSync } from 'fs'
 import { seedProductsIfEmpty } from './seedProducts'
@@ -843,6 +844,7 @@ export function initDatabase() {
 
   // produits: prix_achat_ttc
   try { db.exec(`ALTER TABLE produits ADD COLUMN prix_achat_ttc REAL`) } catch { /* already exists */ }
+  installProductCosts(db)
 
   // documents: new export/fiscal columns
   try { db.exec(`ALTER TABLE documents ADD COLUMN exo TEXT`) } catch { /* already exists */ }

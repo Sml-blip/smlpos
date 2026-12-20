@@ -2,6 +2,7 @@ import { app, shell, BrowserWindow, ipcMain, Menu, dialog, nativeImage } from 'e
 import type { NativeImage } from 'electron'
 import { join, extname, basename } from 'path'
 import { randomUUID } from 'crypto'
+import { productMargins } from './productMargins'
 import { inventoryService } from './inventoryCorrection'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'fs'
 import { execFile } from 'child_process'
@@ -1379,6 +1380,9 @@ function setupIpcHandlers() {
       notes: 'Synthèse automatique de la journée, hors fonds de caisse.',
       summary_json: JSON.stringify({
         reportCount: normalized.length,
+        productSessions: normalized.map(row => {
+          try { return JSON.parse(String(row.summary_json)).productMargins ?? null } catch { return null }
+        }),
         balance_excludes_fund: true,
         sessions: normalized.map(row => ({
           session_type: row.session_type,
@@ -1541,7 +1545,7 @@ function setupIpcHandlers() {
     operations.sort((a, b) => a.date.localeCompare(b.date))
     const moneyIn = money3(ventes.total + reparations.total + creditsPercus.total + avancesClients.total + echanges.entrees)
     const moneyOut = money3(sorties.total + echanges.sorties + remboursements.total)
-    return { ventes, reparations, services, sorties, remboursements, parMode, creditsPercus, avancesClients, echanges, operations, moneyIn, moneyOut, net: money3(moneyIn - moneyOut) }
+    return { productMargins: productMargins(db, shiftId), ventes, reparations, services, sorties, remboursements, parMode, creditsPercus, avancesClients, echanges, operations, moneyIn, moneyOut, net: money3(moneyIn - moneyOut) }
   })
 
   ipcMain.handle('shifts:countClosedToday', () => {

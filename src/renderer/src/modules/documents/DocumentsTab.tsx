@@ -8,6 +8,8 @@ import { cn, formatPrice } from '../../lib/utils'
 import { usePrint } from '../../lib/usePrint'
 import { printFullHtmlDocument, printLabelHtml } from '../../lib/nativePrint'
 import { buildBalanceReport, saveBalanceReport, type ReportRow } from '../../lib/reportPdf'
+import CashMargins from '../../components/CashMargins'
+import { cashMargins } from '../../lib/cashMargins'
 import { loadData, runAction } from '../../lib/apiCall'
 import { showToast } from '../../lib/toast'
 import DocumentPrintModal from '../historique/DocumentPrintModal'
@@ -448,8 +450,9 @@ function CashReportsCalendar({ reports, month, onMonthChange, onOpen }: { report
 
 function CashReportPreview({ report, onClose }: { report: CashReportRow; onClose: () => void }) {
   const data = reportPrintData(report)
+  const margins = cashMargins(report.summary_json)
   const label = report.session_type === 'MATIN' ? 'Matin' : report.session_type === 'SOIR' ? 'Soir' : 'Total journée'
-  const html = buildBalanceReport(`Rapport de caisse ${label}`, data.subject, data.boxes, data.rows)
+  const html = buildBalanceReport(`Rapport de caisse ${label}`, data.subject, data.boxes, data.rows, margins)
   let sessions: Array<{ session_type: string; operateur: string; total_entrees: number; total_sorties: number; solde_theorique: number }> = []
   try { const parsed = JSON.parse(report.summary_json || '{}'); sessions = Array.isArray(parsed.sessions) ? parsed.sessions : [] } catch { sessions = [] }
   const printable = report.session_type === 'JOURNEE'
@@ -469,6 +472,7 @@ function CashReportPreview({ report, onClose }: { report: CashReportRow; onClose
         {printable && sessions.length > 0 && <div className="grid grid-cols-3 gap-2 px-4 pt-4">{sessions.map(session => <div key={session.session_type} className={cn('rounded-xl border p-3', session.session_type === 'MATIN' ? 'border-amber-200 bg-amber-50' : 'border-indigo-200 bg-indigo-50')}><p className="text-[10px] font-bold uppercase">{session.session_type} · {session.operateur}</p><p className="mt-1 font-price font-bold">{formatPrice(session.solde_theorique)}</p><p className="text-[9px] text-text-muted">Entrées {formatPrice(session.total_entrees)} · Sorties {formatPrice(session.total_sorties)}</p></div>)}<div className="rounded-xl border border-emerald-300 bg-emerald-50 p-3"><p className="text-[10px] font-bold uppercase text-emerald-800">TOTAL JOURNÉE</p><p className="mt-1 font-price font-bold text-emerald-900">{formatPrice(report.solde_theorique)}</p><p className="text-[9px] text-emerald-700">Matin + Soir, hors fonds</p></div></div>}
         <div className="grid grid-cols-2 gap-2 p-4 sm:grid-cols-5">{data.boxes.map(([boxLabel, value]) => <div key={boxLabel} className="rounded-xl border border-border bg-muted p-2"><p className="text-[9px] uppercase text-text-muted">{boxLabel}</p><p className="mt-1 font-price text-xs font-bold">{value}</p></div>)}</div>
         <div className="min-h-0 flex-1 overflow-auto px-4 pb-4">
+          <CashMargins data={margins}/>
           <table className="w-full text-xs"><thead className="sticky top-0 bg-muted"><tr><th className="p-2 text-left">Date</th><th className="p-2 text-left">Opération</th><th className="p-2 text-left">Utilisateur</th><th className="p-2 text-right">Entrée</th><th className="p-2 text-right">Sortie</th><th className="p-2 text-left">Note</th></tr></thead><tbody>{data.operations.map(operation => <tr key={operation.id} className="border-b border-border"><td className="p-2 whitespace-nowrap">{format(new Date(operation.date), 'dd/MM HH:mm')}</td><td className="p-2 font-semibold">{operation.type}</td><td className="p-2">{operation.operator}</td><td className="p-2 text-right text-green-700">{operation.direction === 'ENTREE' ? formatPrice(operation.amount) : '—'}</td><td className="p-2 text-right text-red-700">{operation.direction === 'SORTIE' ? formatPrice(operation.amount) : '—'}</td><td className="p-2 text-text-muted">{operation.note}</td></tr>)}</tbody></table>
         </div>
         <div className="flex items-center justify-between gap-2 border-t border-border p-4">
@@ -476,7 +480,7 @@ function CashReportPreview({ report, onClose }: { report: CashReportRow; onClose
           <div className="flex gap-2">
             <button onClick={onClose} className="rounded-xl bg-muted px-4 py-2 text-xs font-bold">Fermer</button>
             <button onClick={() => void printFullHtmlDocument(html, { pageSize: 'A4', printKind: 'document' })} className="flex items-center gap-1.5 rounded-xl border border-border px-4 py-2 text-xs font-bold"><Printer size={13}/> Imprimer</button>
-            {printable && <button onClick={() => void saveBalanceReport(`Rapport de caisse ${label}`, data.subject, data.boxes, data.rows, `${report.numero}.pdf`).then(ok => showToast(ok ? 'success' : 'error', ok ? 'Rapport PDF enregistré' : 'Export PDF annulé ou impossible'))} className="flex items-center gap-1.5 rounded-xl bg-red-50 px-4 py-2 text-xs font-bold text-red-700"><FileDown size={13}/> PDF</button>}
+            {printable && <button onClick={() => void saveBalanceReport(`Rapport de caisse ${label}`, data.subject, data.boxes, data.rows, `${report.numero}.pdf`, margins).then(ok => showToast(ok ? 'success' : 'error', ok ? 'Rapport PDF enregistré' : 'Export PDF annulé ou impossible'))} className="flex items-center gap-1.5 rounded-xl bg-red-50 px-4 py-2 text-xs font-bold text-red-700"><FileDown size={13}/> PDF</button>}
           </div>
         </div>
       </div>
