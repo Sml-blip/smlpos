@@ -1,4 +1,5 @@
 import { createElement, useState, useEffect, useCallback, useMemo, useRef } from 'react'
+import { useAppStore } from '../../store/appStore'
 import Fuse from 'fuse.js'
 import { createRoot } from 'react-dom/client'
 import { flushSync } from 'react-dom'
@@ -429,7 +430,7 @@ function CashReportsCalendar({ reports, month, onMonthChange, onOpen }: { report
   return <div className="h-full overflow-auto p-4">
     <div className="mb-3 flex items-center justify-between rounded-xl border border-border bg-white px-4 py-3">
       <div><h3 className="flex items-center gap-2 font-bold"><CalendarDays size={16}/> Rapports matin, soir & journée</h3><p className="text-xs text-text-muted">Tous les montants sont hors fonds de caisse. Le total journée apparaît après la clôture du soir.</p></div>
-      <div className="flex items-center gap-2"><button onClick={() => moveMonth(-1)} className="rounded-lg border border-border p-2"><ChevronLeft size={15}/></button><span className="min-w-36 text-center text-sm font-bold capitalize">{first.toLocaleDateString('fr-TN', {month:'long',year:'numeric'})}</span><button onClick={() => moveMonth(1)} className="rounded-lg border border-border p-2"><ChevronRight size={15}/></button></div>
+      <div className="flex items-center gap-2"><button data-preview-allowed="true" onClick={() => moveMonth(-1)} className="rounded-lg border border-border p-2"><ChevronLeft size={15}/></button><span className="min-w-36 text-center text-sm font-bold capitalize">{first.toLocaleDateString('fr-TN', {month:'long',year:'numeric'})}</span><button data-preview-allowed="true" onClick={() => moveMonth(1)} className="rounded-lg border border-border p-2"><ChevronRight size={15}/></button></div>
     </div>
     <div className="grid grid-cols-7 overflow-hidden rounded-xl border border-border bg-white">
       {['Lun','Mar','Mer','Jeu','Ven','Sam','Dim'].map(day => <div key={day} className="border-b border-border bg-muted px-2 py-2 text-center text-[10px] font-bold uppercase text-text-secondary">{day}</div>)}
@@ -440,7 +441,7 @@ function CashReportsCalendar({ reports, month, onMonthChange, onOpen }: { report
           {day && <><div className="mb-1 text-[10px] font-bold text-text-muted">{day}</div><div className="space-y-1">{dayReports.map(report => {
             const isMorning = report.session_type === 'MATIN'
             const isDay = report.session_type === 'JOURNEE'
-            return <button key={report.id} onClick={() => onOpen(report)} className={cn('w-full rounded-lg border px-2 py-1.5 text-left transition hover:shadow-sm', isMorning ? 'border-amber-200 bg-amber-50' : isDay ? 'border-emerald-300 bg-emerald-50 ring-1 ring-emerald-100' : 'border-indigo-200 bg-indigo-50')}><div className="flex items-center gap-1 text-[10px] font-bold">{isMorning ? <Sun size={11} className="text-amber-600"/> : isDay ? <CalendarCheck2 size={11} className="text-emerald-700"/> : <Moon size={11} className="text-indigo-600"/>}{isMorning ? 'Matin' : isDay ? 'Total journée' : 'Soir'}</div><div className="mt-0.5 truncate text-[9px] text-text-muted">{report.operateur}</div><div className="font-price text-[10px] font-bold">{formatPrice(report.solde_theorique)}</div></button>
+            return <button data-preview-allowed="true" key={report.id} onClick={() => onOpen(report)} className={cn('w-full rounded-lg border px-2 py-1.5 text-left transition hover:shadow-sm', isMorning ? 'border-amber-200 bg-amber-50' : isDay ? 'border-emerald-300 bg-emerald-50 ring-1 ring-emerald-100' : 'border-indigo-200 bg-indigo-50')}><div className="flex items-center gap-1 text-[10px] font-bold">{isMorning ? <Sun size={11} className="text-amber-600"/> : isDay ? <CalendarCheck2 size={11} className="text-emerald-700"/> : <Moon size={11} className="text-indigo-600"/>}{isMorning ? 'Matin' : isDay ? 'Total journée' : 'Soir'}</div><div className="mt-0.5 truncate text-[9px] text-text-muted">{report.operateur}</div><div className="font-price text-[10px] font-bold">{formatPrice(report.solde_theorique)}</div></button>
           })}</div></>}
         </div>
       })}
@@ -465,8 +466,8 @@ function CashReportPreview({ report, onClose }: { report: CashReportRow; onClose
             <p className="text-xs text-text-muted">{report.operateur} · {format(new Date(report.started_at), 'HH:mm')} → {format(new Date(report.ended_at), 'HH:mm')} · hors fonds de caisse</p>
           </div>
           <div className="flex items-center gap-2">
-            <button onClick={() => void printFullHtmlDocument(html, { pageSize: 'A4', printKind: 'document' })} className="flex items-center gap-1.5 rounded-xl border border-border px-3 py-2 text-xs font-bold hover:bg-muted"><Printer size={13}/> Imprimer</button>
-            <button onClick={onClose} className="rounded-lg p-2 hover:bg-muted"><X size={18}/></button>
+            <button data-preview-allowed="true" onClick={() => void printFullHtmlDocument(html, { pageSize: 'A4', printKind: 'document' })} className="flex items-center gap-1.5 rounded-xl border border-border px-3 py-2 text-xs font-bold hover:bg-muted"><Printer size={13}/> Imprimer</button>
+            <button data-preview-allowed="true" onClick={onClose} className="rounded-lg p-2 hover:bg-muted"><X size={18}/></button>
           </div>
         </div>
         {printable && sessions.length > 0 && <div className="grid grid-cols-3 gap-2 px-4 pt-4">{sessions.map(session => <div key={session.session_type} className={cn('rounded-xl border p-3', session.session_type === 'MATIN' ? 'border-amber-200 bg-amber-50' : 'border-indigo-200 bg-indigo-50')}><p className="text-[10px] font-bold uppercase">{session.session_type} · {session.operateur}</p><p className="mt-1 font-price font-bold">{formatPrice(session.solde_theorique)}</p><p className="text-[9px] text-text-muted">Entrées {formatPrice(session.total_entrees)} · Sorties {formatPrice(session.total_sorties)}</p></div>)}<div className="rounded-xl border border-emerald-300 bg-emerald-50 p-3"><p className="text-[10px] font-bold uppercase text-emerald-800">TOTAL JOURNÉE</p><p className="mt-1 font-price font-bold text-emerald-900">{formatPrice(report.solde_theorique)}</p><p className="text-[9px] text-emerald-700">Matin + Soir, hors fonds</p></div></div>}
@@ -478,9 +479,9 @@ function CashReportPreview({ report, onClose }: { report: CashReportRow; onClose
         <div className="flex items-center justify-between gap-2 border-t border-border p-4">
           <span className="text-xs text-text-muted">{printable ? 'Rapport final · Matin + Soir + Total' : 'Rapport de caisse conservé dans le calendrier'}</span>
           <div className="flex gap-2">
-            <button onClick={onClose} className="rounded-xl bg-muted px-4 py-2 text-xs font-bold">Fermer</button>
-            <button onClick={() => void printFullHtmlDocument(html, { pageSize: 'A4', printKind: 'document' })} className="flex items-center gap-1.5 rounded-xl border border-border px-4 py-2 text-xs font-bold"><Printer size={13}/> Imprimer</button>
-            {printable && <button onClick={() => void saveBalanceReport(`Rapport de caisse ${label}`, data.subject, data.boxes, data.rows, `${report.numero}.pdf`, margins).then(ok => showToast(ok ? 'success' : 'error', ok ? 'Rapport PDF enregistré' : 'Export PDF annulé ou impossible'))} className="flex items-center gap-1.5 rounded-xl bg-red-50 px-4 py-2 text-xs font-bold text-red-700"><FileDown size={13}/> PDF</button>}
+            <button data-preview-allowed="true" onClick={onClose} className="rounded-xl bg-muted px-4 py-2 text-xs font-bold">Fermer</button>
+            <button data-preview-allowed="true" onClick={() => void printFullHtmlDocument(html, { pageSize: 'A4', printKind: 'document' })} className="flex items-center gap-1.5 rounded-xl border border-border px-4 py-2 text-xs font-bold"><Printer size={13}/> Imprimer</button>
+            {printable && <button data-preview-allowed="true" onClick={() => void saveBalanceReport(`Rapport de caisse ${label}`, data.subject, data.boxes, data.rows, `${report.numero}.pdf`, margins).then(ok => showToast(ok ? 'success' : 'error', ok ? 'Rapport PDF enregistré' : 'Export PDF annulé ou impossible'))} className="flex items-center gap-1.5 rounded-xl bg-red-50 px-4 py-2 text-xs font-bold text-red-700"><FileDown size={13}/> PDF</button>}
           </div>
         </div>
       </div>
@@ -490,6 +491,8 @@ function CashReportPreview({ report, onClose }: { report: CashReportRow; onClose
 
 // ── Main DocumentsTab ──────────────────────────────────────────────────────────
 export default function DocumentsTab() {
+  const previewMode = useAppStore(state => state.previewMode)
+  const [previewHtml, setPreviewHtml] = useState('')
   const [subTab, setSubTab] = useState<SubTab>('TOUS')
   const [docs, setDocs] = useState<DocRow[]>([])
   const [cashReports, setCashReports] = useState<CashReportRow[]>([])
@@ -524,6 +527,16 @@ export default function DocumentsTab() {
     totalColumns?: string[]; totalLabelColumn?: string; tvaDocs?: TvaExportDoc[]
   } | null>(null)
   const [previewDoc, setPreviewDoc] = useState<DocRow | null>(null)
+  useEffect(() => {
+    if (!previewMode || !previewDoc) return
+    let active = true
+    loadFullInvoiceMarkup(previewDoc).then(markup => {
+      if (active) setPreviewHtml(wrapPrintHtml(markup, 'A4'))
+    }).catch(() => {
+      if (active) setPreviewHtml('<p>Document indisponible. Fermez puis réessayez.</p>')
+    })
+    return () => { active = false }
+  }, [previewMode, previewDoc])
   const [printInvoiceDoc, setPrintInvoiceDoc] = useState<Document | null>(null)
   const [printAchatId, setPrintAchatId] = useState<string | null>(null)
   const [revoquerDoc, setRevoquerDoc] = useState<DocRow | null>(null)
@@ -618,6 +631,13 @@ export default function DocumentsTab() {
   }
 
   const printDoc = (d: DocRow) => {
+    if (previewMode) {
+      // Skip the editable invoice dialogs in read-only mode.
+      void loadFullInvoiceMarkup(d)
+        .then(markup => printFullHtmlDocument(wrapPrintHtml(markup, 'A4'), { pageSize: 'A4', printKind: 'document' }))
+        .catch(() => showToast('error', 'Impression du document impossible'))
+      return
+    }
     if (d._source === 'ff' && ACHAT_PRINT_TYPES.has(d.type_document)) {
       setPrintAchatId(d.id)
       return
@@ -693,19 +713,19 @@ export default function DocumentsTab() {
       <div className="flex items-center justify-between px-6 py-3 border-b border-border bg-white flex-shrink-0">
         <h2 className="font-bold text-sm flex items-center gap-2"><FileText size={15} /> Documents</h2>
         <div className="flex items-center gap-2">
-          <button onClick={load} disabled={loading} className="p-1.5 text-text-muted hover:text-text-primary rounded-lg hover:bg-muted">
+          <button data-preview-allowed="true" onClick={load} disabled={loading} className="p-1.5 text-text-muted hover:text-text-primary rounded-lg hover:bg-muted">
             <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
           </button>
-          {subTab !== 'RAPPORT_CAISSE' && <button onClick={exportAchats} className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold">
+          {!previewMode && subTab !== 'RAPPORT_CAISSE' && <button onClick={exportAchats} className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold">
             <Download size={13} /> Export Achats
           </button>}
-          {subTab !== 'RAPPORT_CAISSE' && <button onClick={exportVentes} className="flex items-center gap-1.5 px-3 py-1.5 bg-green-600 hover:bg-green-700 text-white rounded-lg text-xs font-bold">
+          {!previewMode && subTab !== 'RAPPORT_CAISSE' && <button onClick={exportVentes} className="flex items-center gap-1.5 px-3 py-1.5 bg-green-600 hover:bg-green-700 text-white rounded-lg text-xs font-bold">
             <Download size={13} /> Export Ventes
           </button>}
-          {subTab !== 'RAPPORT_CAISSE' && <button onClick={() => handlePrintTable()} className="flex items-center gap-1.5 px-3 py-1.5 border border-border rounded-lg text-xs font-semibold hover:bg-muted">
+          {subTab !== 'RAPPORT_CAISSE' && <button data-preview-allowed="true" onClick={() => handlePrintTable()} className="flex items-center gap-1.5 px-3 py-1.5 border border-border rounded-lg text-xs font-semibold hover:bg-muted">
             <Printer size={13} /> Imprimer
           </button>}
-          {subTab !== 'RAPPORT_CAISSE' && <button
+          {!previewMode && subTab !== 'RAPPORT_CAISSE' && <button
             type="button"
             disabled={loading || !dateFrom || !dateTo || dateFrom > dateTo}
             title="Choisissez les dates Du et Au pour imprimer tous les PDF complets de la période"
@@ -718,7 +738,7 @@ export default function DocumentsTab() {
       {/* Sub-tabs */}
       <div className="flex items-center gap-0 px-4 pt-1 bg-white border-b border-border flex-shrink-0 overflow-x-auto">
         {SUB_TABS.map(t => (
-          <button key={t.id} onClick={() => setSubTab(t.id)}
+          <button data-preview-allowed="true" key={t.id} onClick={() => setSubTab(t.id)}
             className={cn('px-3 py-2 text-xs font-medium border-b-2 whitespace-nowrap transition-all',
               subTab === t.id ? 'border-accent-500 text-text-primary bg-accent-50' : 'border-transparent text-text-secondary hover:text-text-primary hover:bg-muted'
             )}>
@@ -731,11 +751,11 @@ export default function DocumentsTab() {
       {subTab !== 'RAPPORT_CAISSE' && <div className="flex items-center gap-3 px-4 py-2 bg-white border-b border-border flex-shrink-0">
         <div className="flex items-center gap-2 border border-border rounded-lg px-3 py-1.5 bg-muted flex-1 max-w-xs">
           <Search size={13} className="text-text-muted" />
-          <input value={search} onChange={e => setSearch(e.target.value)} className="flex-1 bg-transparent text-xs outline-none" placeholder="Rechercher n°, client, fournisseur..." />
+          <input data-preview-allowed="true" value={search} onChange={e => setSearch(e.target.value)} className="flex-1 bg-transparent text-xs outline-none" placeholder="Rechercher n°, client, fournisseur..." />
         </div>
-        <input type="date" value={dateFrom} onChange={e => setDateFrom(e.target.value)} className="border border-border rounded-lg px-3 py-1.5 text-xs outline-none focus:border-accent-500" placeholder="Du" />
-        <input type="date" value={dateTo} onChange={e => setDateTo(e.target.value)} className="border border-border rounded-lg px-3 py-1.5 text-xs outline-none focus:border-accent-500" placeholder="Au" />
-        {(dateFrom || dateTo) && <button onClick={() => { setDateFrom(''); setDateTo('') }} className="text-text-muted hover:text-danger"><X size={14} /></button>}
+        <input data-preview-allowed="true" type="date" value={dateFrom} onChange={e => setDateFrom(e.target.value)} className="border border-border rounded-lg px-3 py-1.5 text-xs outline-none focus:border-accent-500" placeholder="Du" />
+        <input data-preview-allowed="true" type="date" value={dateTo} onChange={e => setDateTo(e.target.value)} className="border border-border rounded-lg px-3 py-1.5 text-xs outline-none focus:border-accent-500" placeholder="Au" />
+        {(dateFrom || dateTo) && <button data-preview-allowed="true" onClick={() => { setDateFrom(''); setDateTo('') }} className="text-text-muted hover:text-danger"><X size={14} /></button>}
         <span className="ml-auto text-xs text-text-muted">{filtered.length} doc(s)</span>
       </div>}
 
@@ -776,7 +796,7 @@ export default function DocumentsTab() {
                     {d.avoir_numero ? (
                       <div className="flex items-center gap-1">
                         <span className="font-mono text-[10px] text-red-700 font-semibold">{d.avoir_numero}</span>
-                        <button onClick={() => exportAvoirForRow(d)} title="Télécharger avoir PDF" className="p-0.5 rounded text-red-600 hover:bg-red-50 no-print">
+                        <button data-preview-allowed="true" onClick={() => exportAvoirForRow(d)} title="Télécharger avoir PDF" className="p-0.5 rounded text-red-600 hover:bg-red-50 no-print">
                           <FileDown size={11} />
                         </button>
                       </div>
@@ -786,24 +806,24 @@ export default function DocumentsTab() {
                   </td>
                   <td className="px-3 py-2 no-print">
                     <div className="flex items-center gap-1 justify-end">
-                      <button onClick={() => setPreviewDoc(d)} title="Voir" className="p-1 rounded text-text-muted hover:text-text-primary hover:bg-muted"><Eye size={12} /></button>
-                      <button onClick={() => printDoc(d)} title="Imprimer" className="p-1 rounded text-text-muted hover:text-text-primary hover:bg-muted"><Printer size={12} /></button>
-                      <button onClick={() => void exportSingleDoc(d)} title="Télécharger PDF" className="p-1 rounded text-text-muted hover:text-red-600 hover:bg-red-50"><FileDown size={12} /></button>
-                      {d._source !== 'ff' && ['FACTURE_VENTE', 'FACTURE_JOURNALIERE_F'].includes(d.type_document) && !['ANNULE', 'REVOQUE', 'BROUILLON'].includes(d.statut) && (
+                      <button data-preview-allowed="true" onClick={() => { setPreviewHtml(''); setPreviewDoc(d) }} title="Voir" className="p-1 rounded text-text-muted hover:text-text-primary hover:bg-muted"><Eye size={12} /></button>
+                      <button data-preview-allowed="true" onClick={() => printDoc(d)} title="Imprimer" className="p-1 rounded text-text-muted hover:text-text-primary hover:bg-muted"><Printer size={12} /></button>
+                      <button data-preview-allowed="true" onClick={() => void exportSingleDoc(d)} title="Télécharger PDF" className="p-1 rounded text-text-muted hover:text-red-600 hover:bg-red-50"><FileDown size={12} /></button>
+                      {!previewMode && d._source !== 'ff' && ['FACTURE_VENTE', 'FACTURE_JOURNALIERE_F'].includes(d.type_document) && !['ANNULE', 'REVOQUE', 'BROUILLON'].includes(d.statut) && (
                         <button type="button" disabled={creatingBl !== null} onClick={() => void createBlCopy(d)} title="Créer ou ouvrir le BL de cette facture, sans mouvement de stock" className="rounded-lg border border-blue-200 bg-blue-50 px-2 py-1 text-xs font-bold text-blue-700 disabled:opacity-40">{creatingBl === d.id ? '…' : 'BL'}</button>
                       )}
-                      {canEditDoc(d) && (
+                      {!previewMode && canEditDoc(d) && (
                         <button onClick={() => startEdit(d)} title="Modifier" className="p-1 rounded text-text-muted hover:text-accent-600 hover:bg-accent-50"><Edit2 size={12} /></button>
                       )}
-                      {d.statut === 'NON_ARRIVE' && (
+                      {!previewMode && d.statut === 'NON_ARRIVE' && (
                         <button onClick={() => marquerRecu(d)} title="Marquer reçu" className="p-1 rounded text-blue-600 hover:bg-blue-50"><PackageCheck size={12} /></button>
                       )}
-                      {(d.type_document === 'FACTURE_VENTE' || d.type_document === 'FACTURE_JOURNALIERE_F') && d.statut === 'ACTIF' && (
+                      {!previewMode && (d.type_document === 'FACTURE_VENTE' || d.type_document === 'FACTURE_JOURNALIERE_F') && d.statut === 'ACTIF' && (
                         <button onClick={() => setRevoquerDoc(d)} title="Révoquer facture" className="p-1 rounded text-orange-500 hover:text-red-600 hover:bg-red-50">
                           <RotateCcw size={12} />
                         </button>
                       )}
-                      {d.statut !== 'ANNULE' && d.statut !== 'REVOQUE' && d.type_document !== 'AVOIR' && (
+                      {!previewMode && d.statut !== 'ANNULE' && d.statut !== 'REVOQUE' && d.type_document !== 'AVOIR' && (
                         <button onClick={() => setCancelDoc(d)} title="Annuler" className="p-1 rounded text-text-muted hover:text-danger hover:bg-red-50"><Ban size={12} /></button>
                       )}
                     </div>
@@ -829,11 +849,12 @@ export default function DocumentsTab() {
       />}
       {previewDoc && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg p-6 space-y-3">
+          <div className={cn("bg-white rounded-2xl shadow-2xl w-full p-6 space-y-3", previewMode ? "max-w-4xl max-h-[95vh] overflow-auto" : "max-w-lg")}>
             <div className="flex items-center justify-between">
               <h3 className="font-bold">{previewDoc.numero}</h3>
-              <button onClick={() => setPreviewDoc(null)}><X size={18} /></button>
+              <button data-preview-allowed="true" onClick={() => setPreviewDoc(null)}><X size={18} /></button>
             </div>
+            {previewMode && <iframe sandbox="" title="Document intégral" className="w-full h-[60vh] border border-border rounded-xl" srcDoc={previewHtml || '<p>Chargement…</p>'} />}
             <div className="text-sm space-y-1">
               <div className="flex justify-between"><span className="text-text-muted">Type</span><span>{previewDoc.type_document}</span></div>
               <div className="flex justify-between"><span className="text-text-muted">Tiers</span><span>{tiers(previewDoc)}</span></div>
@@ -845,13 +866,13 @@ export default function DocumentsTab() {
               <div className="flex justify-between font-bold border-t border-border pt-1"><span>Total général</span><span className="font-price text-base">{formatPrice(documentDisplayTotal(previewDoc))}</span></div>
             </div>
             <div className="flex gap-2 flex-wrap">
-              <button type="button" onClick={() => setPreviewDoc(null)} className="flex-1 bg-muted hover:bg-border py-2 rounded-xl text-sm font-semibold">Fermer</button>
-              <button type="button" onClick={() => { printDoc(previewDoc); setPreviewDoc(null) }} className="flex items-center gap-1.5 px-4 py-2 bg-muted border border-border hover:bg-border rounded-xl text-sm font-semibold"><Printer size={13} /> Imprimer</button>
-              <button type="button" onClick={() => void exportSingleDoc(previewDoc)} className="flex items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-sm font-semibold text-red-700"><FileDown size={13}/> Télécharger PDF</button>
-              {canEditDoc(previewDoc) && (
+              <button data-preview-allowed="true" type="button" onClick={() => setPreviewDoc(null)} className="flex-1 bg-muted hover:bg-border py-2 rounded-xl text-sm font-semibold">Fermer</button>
+              <button data-preview-allowed="true" type="button" onClick={() => { printDoc(previewDoc); setPreviewDoc(null) }} className="flex items-center gap-1.5 px-4 py-2 bg-muted border border-border hover:bg-border rounded-xl text-sm font-semibold"><Printer size={13} /> Imprimer</button>
+              <button data-preview-allowed="true" type="button" onClick={() => void exportSingleDoc(previewDoc)} className="flex items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-sm font-semibold text-red-700"><FileDown size={13}/> Télécharger PDF</button>
+              {!previewMode && canEditDoc(previewDoc) && (
                 <button type="button" onClick={() => { startEdit(previewDoc); setPreviewDoc(null) }} className="flex items-center gap-1.5 px-4 py-2 bg-accent-50 hover:bg-accent-100 border border-accent-200 rounded-xl text-sm font-semibold"><Edit2 size={13} /> Modifier</button>
               )}
-              {previewDoc.statut !== 'ANNULE' && previewDoc.statut !== 'REVOQUE' && previewDoc.type_document !== 'AVOIR' && (
+              {!previewMode && previewDoc.statut !== 'ANNULE' && previewDoc.statut !== 'REVOQUE' && previewDoc.type_document !== 'AVOIR' && (
                 <button type="button" onClick={() => { setCancelDoc(previewDoc); setPreviewDoc(null) }} className="flex items-center gap-1.5 px-4 py-2 bg-red-50 hover:bg-red-100 text-danger border border-red-200 rounded-xl text-sm font-semibold"><Ban size={13} /> Annuler</button>
               )}
             </div>

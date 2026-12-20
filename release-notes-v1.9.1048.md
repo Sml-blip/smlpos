@@ -1,0 +1,1 @@
+En mode Aperçu, ouvrez les rapports de caisse depuis le calendrier et consultez les documents avec recherche, dates, affichage intégral, impression et PDF. Les actions de modification restent indisponibles. Aucune migration de données.
