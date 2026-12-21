@@ -2,7 +2,7 @@ import { app, shell, BrowserWindow, ipcMain, Menu, dialog, nativeImage } from 'e
 import type { NativeImage } from 'electron'
 import { join, extname, basename } from 'path'
 import { randomUUID } from 'crypto'
-import { productMargins } from './productMargins'
+import { safeMargins, withReportMargins } from './productMargins'
 import { inventoryService } from './inventoryCorrection'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'fs'
 import { execFile } from 'child_process'
@@ -1417,10 +1417,10 @@ function setupIpcHandlers() {
     if (id.startsWith('journee-')) {
       const date = id.slice('journee-'.length)
       const rows = db.prepare(`SELECT * FROM rapports_caisse WHERE date_journal=? ORDER BY ended_at ASC`).all(date) as Array<Record<string, unknown>>
-      return rows.some(row => row.session_type === 'SOIR') ? buildDailyCashReport(date, rows) : null
+      return rows.some(row => row.session_type === 'SOIR') ? buildDailyCashReport(date, rows.map(row => withReportMargins(db, row))) : null
     }
     const row = db.prepare(`SELECT * FROM rapports_caisse WHERE id=?`).get(id) as Record<string, unknown> | undefined
-    return row ? normalizeCashReport(row) : null
+    return row ? normalizeCashReport(withReportMargins(db, row)) : null
   })
 
   ipcMain.handle('shifts:getActive', () => {
@@ -1545,7 +1545,7 @@ function setupIpcHandlers() {
     operations.sort((a, b) => a.date.localeCompare(b.date))
     const moneyIn = money3(ventes.total + reparations.total + creditsPercus.total + avancesClients.total + echanges.entrees)
     const moneyOut = money3(sorties.total + echanges.sorties + remboursements.total)
-    return { productMargins: productMargins(db, shiftId), ventes, reparations, services, sorties, remboursements, parMode, creditsPercus, avancesClients, echanges, operations, moneyIn, moneyOut, net: money3(moneyIn - moneyOut) }
+    return { productMargins: safeMargins(db, shiftId), ventes, reparations, services, sorties, remboursements, parMode, creditsPercus, avancesClients, echanges, operations, moneyIn, moneyOut, net: money3(moneyIn - moneyOut) }
   })
 
   ipcMain.handle('shifts:countClosedToday', () => {

@@ -1,13 +1,33 @@
 import type { cashMargins } from '../lib/cashMargins'
+import { formatPrice } from '../lib/utils'
 
-export default function CashMargins({ data }: { data: ReturnType<typeof cashMargins> }) {
-  if (!data) return null
-  return <details className="mb-3 rounded-xl border border-border bg-accent-50 p-3 text-xs">
-    <summary className="cursor-pointer font-bold">{data.title}</summary>
-    <p className="my-2 text-text-secondary">{data.note}</p>
-    <div className="max-h-56 overflow-auto"><table className="w-full text-right tabular-nums">
-      <thead className="sticky top-0 bg-muted"><tr>{data.headers.map(h => <th key={h} className="p-2 first:text-left">{h}</th>)}</tr></thead>
-      <tbody>{data.rows.map((row,i) => <tr key={i} className="border-t border-border">{row.map((v,j) => <td key={j} className="p-2 first:text-left last:font-bold">{v}</td>)}</tr>)}</tbody>
-    </table></div>
-  </details>
+type Operation = {
+  id: string; date: string; type: string; operator: string; direction: string; amount: number; note: string
+}
+
+export default function CashOperations({ data, operations }: {
+  data: ReturnType<typeof cashMargins>; operations: Operation[]
+}) {
+  return <table className="w-full text-xs">
+    <thead className="sticky top-0 bg-muted">
+      <tr>{['Date', 'Opération', 'Utilisateur', 'Entrée', 'Sortie', 'Note', 'Bénéfice'].map(label =>
+        <th key={label} scope="col" className="p-2 text-left">{label}</th>)}</tr>
+    </thead>
+    <tbody>
+      {operations.map(op => <tr key={op.id} className="border-b border-border">
+        <td className="p-2 whitespace-nowrap">{new Date(op.date).toLocaleString('fr-FR', {day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</td>
+        <td className="p-2 font-semibold">{op.type}</td><td className="p-2">{op.operator}</td>
+        <td className="p-2 text-right text-green-700">{op.direction === 'ENTREE' ? formatPrice(op.amount) : '—'}</td>
+        <td className="p-2 text-right text-red-700">{op.direction === 'SORTIE' ? formatPrice(op.amount) : '—'}</td>
+        <td className="p-2 text-text-muted">{op.note}</td>
+        <td className="p-2 text-right font-price whitespace-nowrap">{op.type === 'Vente' ? data.display(op.id) : '—'}</td>
+      </tr>)}
+      {!operations.length && <tr><td colSpan={7} className="p-5 text-center">Aucune opération</td></tr>}
+    </tbody>
+    <tfoot>
+      <tr className="bg-muted font-bold"><th colSpan={6} scope="row" className="p-3 text-left">{data.title}</th>
+        <td className="p-3 text-right whitespace-nowrap">{data.total}</td></tr>
+      <tr><td colSpan={7} className="p-2 text-text-muted">{data.note}</td></tr>
+    </tfoot>
+  </table>
 }

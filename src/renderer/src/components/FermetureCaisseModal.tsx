@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import CashMargins from './CashMargins'
+import CashOperations from './CashMargins'
 import { cashMargins } from '../lib/cashMargins'
 import { useAppStore } from '../store/appStore'
 import { formatPrice } from '../lib/utils'
@@ -107,7 +107,7 @@ export default function FermetureCaisseModal({ onClose }: Props) {
     try { const rows = JSON.parse(savedReport.operations_json); return Array.isArray(rows) ? rows as ShiftSummary['operations'] : null } catch { return null }
   })()
   const displayedOperations = savedOperations ?? summary?.operations ?? []
-  const margins = cashMargins(savedReport?.summary_json ?? summary)
+  const margins = cashMargins(savedReport?.summary_json ?? summary, displayedOperations)
   const displayedMoneyIn = savedReport ? Number(savedReport.total_entrees || 0) : summary?.moneyIn ?? 0
   const displayedMoneyOut = savedReport ? Number(savedReport.total_sorties || 0) : summary?.moneyOut ?? 0
   const displayedNet = displayedMoneyIn - displayedMoneyOut
@@ -125,6 +125,7 @@ export default function FermetureCaisseModal({ onClose }: Props) {
       ['Réel hors fond', soldeReelHorsFond == null ? 'Non compté' : formatPrice(soldeReelHorsFond)],
     ]
     const rows = displayedOperations.map(operation => ({
+      saleId: operation.type === 'Vente' ? operation.id : undefined,
       date: operation.date,
       type: `${operation.direction === 'ENTREE' ? 'Entrée' : 'Sortie'} · ${operation.type}`,
       amount: operation.direction === 'SORTIE' ? -operation.amount : operation.amount,
@@ -222,9 +223,8 @@ export default function FermetureCaisseModal({ onClose }: Props) {
               <div className="flex gap-2">{printableFinalReport&&<><button onClick={handlePrintReport} className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-bold"><Printer size={14}/> Imprimer</button><button onClick={handleDownloadReport} className="flex items-center gap-1.5 rounded-lg bg-red-50 text-red-700 border border-red-200 px-3 py-2 text-xs font-bold"><Download size={14}/> PDF</button></>}<button onClick={finishClosure} className="p-2"><X size={18}/></button></div>
             </div>
             <div className="overflow-auto p-5">
-              <CashMargins data={margins}/>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 mb-4">{[['Entrées', displayedMoneyIn], ['Sorties', displayedMoneyOut], ['Résultat hors fond', displayedNet]].map(([label,value]) => <div key={String(label)} className="rounded-xl border border-border bg-muted p-3"><p className="text-[10px] uppercase text-text-muted">{label}</p><p className="font-price font-bold mt-1">{formatPrice(Number(value))}</p></div>)}</div>
-              <table className="w-full text-xs"><thead><tr className="bg-muted"><th className="p-2 text-left">Heure</th><th className="p-2 text-left">Opération</th><th className="p-2 text-left">Utilisateur</th><th className="p-2 text-right">Entrée</th><th className="p-2 text-right">Sortie</th><th className="p-2 text-left">Détail</th></tr></thead><tbody>{displayedOperations.map(operation => <tr key={operation.id} className="border-b border-border"><td className="p-2">{new Date(operation.date).toLocaleTimeString('fr-TN', {hour:'2-digit',minute:'2-digit'})}</td><td className="p-2 font-semibold">{operation.type}</td><td className="p-2">{operation.operator}</td><td className="p-2 text-right text-green-700">{operation.direction === 'ENTREE' ? formatPrice(operation.amount) : '—'}</td><td className="p-2 text-right text-red-700">{operation.direction === 'SORTIE' ? formatPrice(operation.amount) : '—'}</td><td className="p-2 text-text-muted">{operation.note}</td></tr>)}</tbody></table>
+              <CashOperations data={margins} operations={displayedOperations}/>
             </div>
           </section>
         </div>
@@ -355,12 +355,8 @@ export default function FermetureCaisseModal({ onClose }: Props) {
                 <div><h3 className="text-sm font-bold">Opérations détaillées du shift</h3><p className="text-xs text-text-secondary">Toutes les entrées et sorties, avec l’utilisateur responsable.</p></div>
                 <div className="flex gap-4 text-xs"><span className="text-green-700 font-semibold">Entrées {formatPrice(summary.moneyIn)}</span><span className="text-red-700 font-semibold">Sorties {formatPrice(summary.moneyOut)}</span></div>
               </div>
-              <CashMargins data={margins}/>
               <div className="max-h-56 overflow-auto">
-                <table className="w-full text-xs">
-                  <thead className="sticky top-0 bg-white border-b border-border"><tr><th className="text-left p-2">Heure</th><th className="text-left p-2">Opération</th><th className="text-left p-2">Utilisateur</th><th className="text-right p-2">Entrée</th><th className="text-right p-2">Sortie</th><th className="text-left p-2">Détail</th></tr></thead>
-                  <tbody>{summary.operations.length ? summary.operations.map(operation => <tr key={operation.id} className="border-b border-border/60"><td className="p-2 whitespace-nowrap">{new Date(operation.date).toLocaleTimeString('fr-TN', { hour: '2-digit', minute: '2-digit' })}</td><td className="p-2 font-medium">{operation.type}</td><td className="p-2">{operation.operator}</td><td className="p-2 text-right font-price text-green-700">{operation.direction === 'ENTREE' ? formatPrice(operation.amount) : '—'}</td><td className="p-2 text-right font-price text-red-700">{operation.direction === 'SORTIE' ? formatPrice(operation.amount) : '—'}</td><td className="p-2 text-text-secondary">{operation.note}</td></tr>) : <tr><td colSpan={6} className="p-5 text-center text-text-muted">Aucune opération</td></tr>}</tbody>
-                </table>
+                <CashOperations data={margins} operations={summary.operations}/>
               </div>
             </div>
           )}

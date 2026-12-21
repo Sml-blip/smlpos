@@ -9,7 +9,7 @@ import { cn, formatPrice } from '../../lib/utils'
 import { usePrint } from '../../lib/usePrint'
 import { printFullHtmlDocument, printLabelHtml } from '../../lib/nativePrint'
 import { buildBalanceReport, saveBalanceReport, type ReportRow } from '../../lib/reportPdf'
-import CashMargins from '../../components/CashMargins'
+import CashOperations from '../../components/CashMargins'
 import { cashMargins } from '../../lib/cashMargins'
 import { loadData, runAction } from '../../lib/apiCall'
 import { showToast } from '../../lib/toast'
@@ -61,7 +61,7 @@ function reportPrintData(report: CashReportRow) {
     ['Résultat hors fond', formatPrice(report.solde_theorique)],
     ['Réel hors fond', report.solde_reel == null ? 'Non compté' : formatPrice(report.solde_reel)], ['Écart', report.ecart == null ? '—' : formatPrice(report.ecart)],
   ]
-  const rows: ReportRow[] = operations.map(operation => ({ date: operation.date, type: `${operation.direction === 'ENTREE' ? 'Entrée' : 'Sortie'} · ${operation.type}`, amount: operation.direction === 'SORTIE' ? -operation.amount : operation.amount, operator: operation.operator, note: operation.note }))
+  const rows: ReportRow[] = operations.map(operation => ({ saleId: operation.type === 'Vente' ? operation.id : undefined, date: operation.date, type: `${operation.direction === 'ENTREE' ? 'Entrée' : 'Sortie'} · ${operation.type}`, amount: operation.direction === 'SORTIE' ? -operation.amount : operation.amount, operator: operation.operator, note: operation.note }))
   return { subject, boxes, rows, operations }
 }
 
@@ -451,7 +451,7 @@ function CashReportsCalendar({ reports, month, onMonthChange, onOpen }: { report
 
 function CashReportPreview({ report, onClose }: { report: CashReportRow; onClose: () => void }) {
   const data = reportPrintData(report)
-  const margins = cashMargins(report.summary_json)
+  const margins = cashMargins(report.summary_json, data.operations)
   const label = report.session_type === 'MATIN' ? 'Matin' : report.session_type === 'SOIR' ? 'Soir' : 'Total journée'
   const html = buildBalanceReport(`Rapport de caisse ${label}`, data.subject, data.boxes, data.rows, margins)
   let sessions: Array<{ session_type: string; operateur: string; total_entrees: number; total_sorties: number; solde_theorique: number }> = []
@@ -473,8 +473,7 @@ function CashReportPreview({ report, onClose }: { report: CashReportRow; onClose
         {printable && sessions.length > 0 && <div className="grid grid-cols-3 gap-2 px-4 pt-4">{sessions.map(session => <div key={session.session_type} className={cn('rounded-xl border p-3', session.session_type === 'MATIN' ? 'border-amber-200 bg-amber-50' : 'border-indigo-200 bg-indigo-50')}><p className="text-[10px] font-bold uppercase">{session.session_type} · {session.operateur}</p><p className="mt-1 font-price font-bold">{formatPrice(session.solde_theorique)}</p><p className="text-[9px] text-text-muted">Entrées {formatPrice(session.total_entrees)} · Sorties {formatPrice(session.total_sorties)}</p></div>)}<div className="rounded-xl border border-emerald-300 bg-emerald-50 p-3"><p className="text-[10px] font-bold uppercase text-emerald-800">TOTAL JOURNÉE</p><p className="mt-1 font-price font-bold text-emerald-900">{formatPrice(report.solde_theorique)}</p><p className="text-[9px] text-emerald-700">Matin + Soir, hors fonds</p></div></div>}
         <div className="grid grid-cols-2 gap-2 p-4 sm:grid-cols-5">{data.boxes.map(([boxLabel, value]) => <div key={boxLabel} className="rounded-xl border border-border bg-muted p-2"><p className="text-[9px] uppercase text-text-muted">{boxLabel}</p><p className="mt-1 font-price text-xs font-bold">{value}</p></div>)}</div>
         <div className="min-h-0 flex-1 overflow-auto px-4 pb-4">
-          <CashMargins data={margins}/>
-          <table className="w-full text-xs"><thead className="sticky top-0 bg-muted"><tr><th className="p-2 text-left">Date</th><th className="p-2 text-left">Opération</th><th className="p-2 text-left">Utilisateur</th><th className="p-2 text-right">Entrée</th><th className="p-2 text-right">Sortie</th><th className="p-2 text-left">Note</th></tr></thead><tbody>{data.operations.map(operation => <tr key={operation.id} className="border-b border-border"><td className="p-2 whitespace-nowrap">{format(new Date(operation.date), 'dd/MM HH:mm')}</td><td className="p-2 font-semibold">{operation.type}</td><td className="p-2">{operation.operator}</td><td className="p-2 text-right text-green-700">{operation.direction === 'ENTREE' ? formatPrice(operation.amount) : '—'}</td><td className="p-2 text-right text-red-700">{operation.direction === 'SORTIE' ? formatPrice(operation.amount) : '—'}</td><td className="p-2 text-text-muted">{operation.note}</td></tr>)}</tbody></table>
+          <CashOperations data={margins} operations={data.operations}/>
         </div>
         <div className="flex items-center justify-between gap-2 border-t border-border p-4">
           <span className="text-xs text-text-muted">{printable ? 'Rapport final · Matin + Soir + Total' : 'Rapport de caisse conservé dans le calendrier'}</span>
@@ -498,6 +497,18 @@ export default function DocumentsTab() {
   const [cashReports, setCashReports] = useState<CashReportRow[]>([])
   const [calendarMonth, setCalendarMonth] = useState(format(new Date(), 'yyyy-MM'))
   const [previewCashReport, setPreviewCashReport] = useState<CashReportRow | null>(null)
+  const reportRequest = useRef(0)
+  const openReport = async (report: CashReportRow) => {
+    const request = ++reportRequest.current
+    try {
+      const fresh = await api.rapportsCaisseGet(report.id) as CashReportRow | null
+      if (request === reportRequest.current) setPreviewCashReport(fresh ?? report)
+    } catch {
+      if (request !== reportRequest.current) return
+      showToast('error', 'Bénéfice indisponible : affichage du rapport enregistré')
+      setPreviewCashReport(report)
+    }
+  }
   const [loading, setLoading] = useState(false)
   const [search, setSearch] = useState('')
   const [dateFrom, setDateFrom] = useState('')
@@ -760,7 +771,7 @@ export default function DocumentsTab() {
       </div>}
 
       {/* Table */}
-      {subTab === 'RAPPORT_CAISSE' ? <div className="min-h-0 flex-1"><CashReportsCalendar reports={cashReports} month={calendarMonth} onMonthChange={setCalendarMonth} onOpen={setPreviewCashReport}/></div> : <div ref={printTableRef} className="flex-1 overflow-auto px-4 py-2">
+      {subTab === 'RAPPORT_CAISSE' ? <div className="min-h-0 flex-1"><CashReportsCalendar reports={cashReports} month={calendarMonth} onMonthChange={setCalendarMonth} onOpen={openReport}/></div> : <div ref={printTableRef} className="flex-1 overflow-auto px-4 py-2">
         <table className="w-full text-xs">
           <thead className="sticky top-0 bg-muted border-b border-border">
             <tr>
