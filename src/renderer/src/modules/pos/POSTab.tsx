@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from 'react'
+import { GameCard, GameInvite, useGame } from '../../components/GameMode'
 import Fuse from 'fuse.js'
 import { useAppStore } from '../../store/appStore'
 import { useCartStore } from '../../store/cartStore'
@@ -64,6 +65,8 @@ export default function POSTab() {
     () => (sessionClient ? clientFromRecord(sessionClient) : emptyClientForm()),
   )
   const [lastVente, setLastVente] = useState<{ vente: Vente; items: CartItem[] } | null>(null)
+  const {game,setGame}=useGame()
+  const [invite,setInvite]=useState<Vente | null>(null)
   const [notification, setNotification] = useState<{ msg: string; type: 'success' | 'error' } | null>(null)
 
   const scanRef = useRef<HTMLInputElement>(null)
@@ -106,7 +109,7 @@ export default function POSTab() {
   // Keyboard shortcuts
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (showShiftModal) return
+      if (showShiftModal || invite) return
       if (e.key === 'F2') { e.preventDefault(); scanRef.current?.focus() }
       if (e.key === 'F3') { e.preventDefault(); setShowService('select') }
       if (e.key === 'F4') { e.preventDefault(); setShowReparation(true) }
@@ -139,7 +142,7 @@ export default function POSTab() {
     }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
-  }, [items, lastVente, showCheckout, showReparation, showDemandeClient, showSortie, showService, showFacture, showCreditPaiement, showClientAdvance, showLastTicket, unknownBarcode, showRetour, scanFocused, showShiftModal])
+  }, [items, lastVente, showCheckout, showReparation, showDemandeClient, showSortie, showService, showFacture, showCreditPaiement, showClientAdvance, showLastTicket, unknownBarcode, showRetour, scanFocused, showShiftModal, invite])
 
   const showNotif = (msg: string, type: 'success' | 'error' = 'success') => {
     setNotification({ msg, type })
@@ -406,6 +409,7 @@ export default function POSTab() {
   const handleCheckoutSuccess = async (vente?: Vente, cartItems?: CartItem[]) => {
     showNotif('Vente enregistrée avec succès !')
     if (vente && cartItems) setLastVente({ vente, items: cartItems })
+    if (vente && vente.type_vente !== 'DEVIS' && game?.accepting && Date.now()<game.deadline) setInvite(vente)
     setShowCheckout(false)
     try {
       await window.api.posCartDraftClear()
@@ -622,6 +626,7 @@ export default function POSTab() {
           )}
         </div>
 
+        {game?.enabled && <GameCard game={game}/>}
         {/* Product detail */}
         {scannedProduct && (
           <div className="bg-white rounded-xl border-2 border-accent-400 p-4 shadow-card animate-slide-in">
@@ -966,6 +971,11 @@ export default function POSTab() {
         />
       )}
       {showFacture && <FactureClientModal items={items} onClose={() => { setShowFacture(false); refocusScanner() }} />}
+      {invite && <GameInvite sale={invite} close={updated=>{
+        if(updated){setGame(updated);showNotif('Participation enregistrée · une chance par numéro')}
+        setInvite(null)
+        refocusScanner()
+      }}/>}
       {showLastTicket && lastVente && (
         <TicketModal
           vente={lastVente.vente}

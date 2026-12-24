@@ -17,6 +17,7 @@ import { isSupabaseEnabled } from '../../lib/supabase'
 import { getPendingCount, getFailedCount, getBootstrapStatus, processSyncQueue, pullSyncFromRemote, resetFailedItems } from '../../lib/sync'
 import { showToast } from '../../lib/toast'
 
+import { GameSettings } from '../../components/GameMode'
 const api = window.api
 
 type TabId = 'facture' | 'pos' | 'securite' | 'impression' | 'sauvegarde'
@@ -331,6 +332,7 @@ function FactureSection({ values, set, toggle }: { values: Record<string, string
 function POSSection({ values, set, toggle }: { values: Record<string, string>; set: (k: string, v: string) => void; toggle: (k: string) => void }) {
   return (
     <div className="max-w-2xl space-y-5">
+      <GameSettings/>
       <Card>
         <Section title="Caisse">
           <div className="grid grid-cols-2 gap-4">

@@ -3,6 +3,7 @@ import type { NativeImage } from 'electron'
 import { join, extname, basename } from 'path'
 import { randomUUID } from 'crypto'
 import { safeMargins, withReportMargins } from './productMargins'
+import { setupGame } from './gameServer'
 import { inventoryService } from './inventoryCorrection'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'fs'
 import { execFile } from 'child_process'
@@ -719,6 +720,7 @@ app.on('window-all-closed', () => {
 // ─── IPC Handlers ────────────────────────────────────────────────────────────
 
 function setupIpcHandlers() {
+  setupGame(db)
   const ensureInternalCashJournal = (createdAt?: unknown) => {
     const parsed = new Date(String(createdAt ?? new Date().toISOString()))
     const date = Number.isFinite(parsed.getTime()) ? parsed.toLocaleDateString('en-CA') : new Date().toLocaleDateString('en-CA')

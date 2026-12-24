@@ -1,0 +1,103 @@
+<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SMLPOS · Le grand tirage</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#302812;background:#fff9e8;font:16px 'Segoe UI',sans-serif}
+main{max-width:1050px;margin:auto;padding:4vw}header,article,section{border-radius:32px;padding:clamp(18px,3vw,36px)}
+header{background:radial-gradient(circle at 90% 0,#fff6bd 0 15%,transparent 15.3%),#ffe886}
+small{font-weight:800;letter-spacing:2px}h1{font-size:clamp(32px,6vw,74px);letter-spacing:-.055em;line-height:1;margin:18px 0}
+button,input{font:inherit;border:0;border-radius:32px;padding:14px 22px}button{cursor:pointer;background:#352b0b;color:white;font-weight:750}
+button:hover{background:#675519}button:disabled{opacity:.55;cursor:default}input{background:white;width:100%;margin-bottom:10px}
+#podium{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:20px 0}
+article{background:#ece6fa;overflow-wrap:anywhere}article:first-child{background:#ffdc45}article:nth-child(3){background:#ffdaca}
+h2{margin:8px 0;font-size:25px}section{background:#fff}li{display:flex;align-items:center;gap:12px;border-bottom:1px solid #eee;padding:12px 0}
+li div{flex:1;overflow-wrap:anywhere}li span{display:block;color:#675d46;font-size:14px}li button,#next{background:#fff1bd;color:#423816;font-size:14px}
+ul{padding:0;max-height:50vh;overflow:auto}#error{color:#aa2211}#audit{overflow-wrap:anywhere;font-size:14px}
+@media(prefers-reduced-motion:no-preference){article{animation:pop .65s cubic-bezier(.18,1.5,.45,1)}@keyframes pop{from{transform:translateY(20px) scale(.75) rotate(-4deg);opacity:0}}}
+</style>
+<main><header><small>SMLPOS　/　JEU DU NOUVEL AN</small><h1 id="title">Le grand tirage</h1>
+<p id="count">Connexion…</p><button id="start" disabled>Lancer le tirage</button>
+<button id="next" hidden>Nouveau tirage</button> <button id="season" hidden>Nouvelle saison</button></header>
+<p role="alert" id="error"></p><div id="podium" aria-live="polite"></div><p id="audit"></p>
+<section id="pool"><h2>Participants</h2><p>Une chance par numéro. Le tirage clôt les inscriptions.</p>
+<input id="query" placeholder="Chercher un nom ou un achat" aria-label="Chercher un participant"><ul id="list"></ul></section></main>
+<script>
+const $=id=>document.getElementById(id)
+const secret=location.hash.slice(1)||sessionStorage.getItem('game')
+if(secret)sessionStorage.setItem('game',secret)
+history.replaceState(null,'','/')
+let current, busy=false, showing='', revealing=false, lastPool=''
+function el(tag,text){const node=document.createElement(tag);node.textContent=text;return node}
+function list(){
+ const term=$('query').value.trim().toLowerCase()
+ $('list').replaceChildren()
+ for(const p of current.participants){
+   if(!(p.name+' '+p.hint).toLowerCase().includes(term))continue
+   const li=el('li',''), info=el('div',''), remove=el('button','Retirer')
+   info.append(el('b',p.name),el('span',p.hint))
+   remove.onclick=()=>{if(confirm('Retirer '+p.name+' de cette sélection ?'))sync('remove',p.id)}
+   li.append(info,remove);$('list').append(li)
+ }
+}
+$('query').oninput=()=>{if(current)list()}
+function render(s){
+ current=s
+ const d=s.result
+ $('pool').hidden=!!d
+ $('count').textContent=s.count+' participant(s) unique(s) · '+(d?'Tirage enregistré':s.accepting?'Inscriptions ouvertes':'Inscriptions closes')
+ $('start').disabled=!!d||!s.count
+ $('start').textContent=d?'Tirage enregistré':'Lancer le tirage'
+ $('next').hidden=!d||revealing
+ $('season').hidden=!d||revealing||Date.now()<s.deadline
+ if(!d){
+   showing='';$('title').textContent='Le grand tirage';$('podium').replaceChildren();$('audit').textContent=''
+   const key=JSON.stringify(s.participants)
+   if(lastPool!==key){lastPool=key;list()}
+   return
+ }
+ if(showing===d.id)return
+ showing=d.id;revealing=true;$('next').hidden=$('season').hidden=true
+ $('audit').textContent='Tirage '+d.id+' · '+new Date(d.at).toLocaleString('fr-FR')
+ $('podium').replaceChildren()
+ $('title').textContent='Et les gagnants sont…'
+ d.podium.slice().reverse().forEach((p,i)=>{
+   const rank=d.podium.length-i
+   setTimeout(()=>{
+     if(showing!==d.id)return
+     const card=el('article','')
+     card.append(el('small',['','★ 1ER · CHAMPION','2E PLACE','3E PLACE'][rank]),el('h2',p.name),el('div',p.hint))
+     const contact=el('button','Contact privé')
+     contact.style.marginTop='16px'
+     contact.onclick=async()=>{
+       if(!confirm('Affichage privé : vérifiez que cet écran ne se trouve pas face au public. Afficher le téléphone ?'))return
+       try {
+         const res=await fetch('/contact?entry='+encodeURIComponent(p.id),{method:'POST',headers:{Authorization:'Bearer '+secret}})
+         alert((await res.json()).phone||'Contact indisponible')
+       }catch{alert('Session indisponible')}
+     }
+     card.append(contact)
+     $('podium').prepend(card)
+     if(rank===1){revealing=false;$('title').textContent='Bravo !';$('next').hidden=false;$('season').hidden=Date.now()<s.deadline}
+   },500+i*1800)
+ })
+}
+
+async function sync(action='',entry=''){
+ if(busy)return
+ busy=true
+ if(action)$('start').disabled=true
+ try{
+   const params=new URLSearchParams({action,entry,expected:current?.result?.id||''})
+   const res=await fetch(action?'/action?'+params:'/state',{method:action?'POST':'GET',headers:{Authorization:'Bearer '+secret}})
+   if(res.status===403)throw Error('Session expirée. Rouvrez la page depuis SMLPOS.')
+   const s=await res.json()
+   if(!res.ok)throw Error(s.error)
+   $('error').textContent=''
+   render(s)
+ }catch(e){$('error').textContent=e.message;$('start').disabled=true}
+ finally{busy=false}
+}
+$('start').onclick=()=>{if(confirm('Clôturer les inscriptions et tirer au sort maintenant ?'))sync('draw')}
+$('next').onclick=()=>{if(confirm('Relancer un tirage avec les inscriptions admissibles ? Le résultat précédent restera archivé.'))sync('redraw')}
+$('season').onclick=()=>{if(confirm('Ouvrir une nouvelle saison avec une liste vide ?'))sync('season')}
+sync();setInterval(()=>sync(),3000)
+</script></html>

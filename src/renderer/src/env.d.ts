@@ -255,6 +255,10 @@ interface Window {
 
     // Paramètres App
     settingsGetAll: () => Promise<Record<string, string>>
+    gameState: () => Promise<import('./components/GameMode').GameState>
+    gameToggle: (enabled:boolean) => Promise<import('./components/GameMode').GameState>
+    gameJoin: (sale:string,name:string,phone:string) => Promise<import('./components/GameMode').GameState>
+    gameAdmin: (pin:string) => Promise<string>
     settingsGet: (key: string) => Promise<string | null>
     settingsSet: (key: string, value: string) => Promise<unknown>
     settingsSetMany: (data: Record<string, string>) => Promise<unknown>
