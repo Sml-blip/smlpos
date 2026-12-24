@@ -19,7 +19,7 @@ export function setupGame(db: Database.Database) {
     return game().toggle(enabled)
   })
   ipcMain.handle('game:join', (_, sale:string, name:string, phone:string) => game().join(sale,name,phone))
-  ipcMain.handle('game:admin', async (_, pin:string) => {
+  function verifyAdmin(pin:string) {
     if (!game().config().enabled) throw Error('Activez le jeu')
     if (Date.now()<retryAt) throw Error('Patientez une minute')
     const saved = db.prepare("SELECT value FROM app_settings WHERE key='caisse_interne_pin'").get() as {value:string}|undefined
@@ -29,6 +29,15 @@ export function setupGame(db: Database.Database) {
       throw Error('PIN incorrect')
     }
     attempts=0
+  }
+  ipcMain.handle('game:reset', (_, pin:string) => {
+    verifyAdmin(pin)
+    const fresh = game().reset()
+    stop()
+    return fresh
+  })
+  ipcMain.handle('game:admin', async (_, pin:string) => {
+    verifyAdmin(pin)
     stop()
     let origin = ''
     const secret = randomBytes(32).toString('hex')

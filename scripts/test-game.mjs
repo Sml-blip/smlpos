@@ -17,7 +17,7 @@ function fixture(){
  const db=new DatabaseSync(':memory:')
  db.transaction=fn=>({immediate(...args){
    db.exec('BEGIN IMMEDIATE')
-   try{fn(...args);db.exec('COMMIT')}catch(e){db.exec('ROLLBACK');throw e}
+   try{const result=fn(...args);db.exec('COMMIT');return result}catch(e){db.exec('ROLLBACK');throw e}
  }})
  db.exec(`CREATE TABLE ventes(id TEXT PRIMARY KEY, type TEXT DEFAULT 'VENTE',type_vente TEXT DEFAULT 'TICKET',statut TEXT DEFAULT 'ACTIVE');
  CREATE TABLE lignes_vente(vente_id TEXT,designation TEXT);
@@ -69,6 +69,22 @@ test('withdrawal, cancellation and small podium',()=>{
  g.change('draw','','')
  assert.deepEqual(g.state(true).result.podium.map(p=>p.name),['B'])
 })
+test('reset reopens registration, preserves sales and draw history across restart',()=>{
+ const db=fixture(),g=game.createGame(db)
+ g.toggle(true)
+ g.join('1','A','22123456')
+ g.change('draw','','')
+ const saved=db.prepare('SELECT result FROM game_draws').get().result
+ const sales=db.prepare('SELECT * FROM ventes').all()
+ assert.equal(g.reset().count,0)
+ const next=game.createGame(db)
+ assert.equal(next.state().accepting,true)
+ assert.equal(next.state(true).result,null)
+ assert.equal(next.join('2','A','22123456').count,1)
+ assert.equal(db.prepare('SELECT result FROM game_draws').get().result,saved)
+ assert.deepEqual(db.prepare('SELECT * FROM ventes').all(),sales)
+ assert.equal(next.reset().count,0)
+})
 test('authenticated loopback server and browser page',async()=>{
  new Function(page.split('<script>')[1].split('</script>')[0])
  const handlers={}
@@ -87,5 +103,9 @@ test('authenticated loopback server and browser page',async()=>{
   const draw=await fetch(url.origin+'/action?action=draw',{method:'POST',headers})
   assert.equal((await draw.json()).result.count,1)
   assert.equal((await fetch(url.origin+'/action?action=draw',{method:'POST',headers})).status,409)
+  assert.throws(()=>handlers['game:reset']({},'wrong'),/PIN incorrect/)
+  assert.equal(handlers['game:state']().locked,true)
+  assert.equal(handlers['game:reset']({},'test').accepting,true)
+  await assert.rejects(fetch(url.origin+'/state',{headers}))
  }finally{stop()}
 })

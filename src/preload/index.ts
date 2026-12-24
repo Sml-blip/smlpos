@@ -245,6 +245,7 @@ const api = {
   gameToggle: (enabled:boolean) => ipcRenderer.invoke('game:toggle',enabled),
   gameJoin: (sale:string,name:string,phone:string) => ipcRenderer.invoke('game:join',sale,name,phone),
   gameAdmin: (pin:string) => ipcRenderer.invoke('game:admin',pin),
+  gameReset: (pin:string) => ipcRenderer.invoke('game:reset',pin),
   settingsGet: (key: string) => ipcRenderer.invoke('settings:get', key),
   settingsSet: (key: string, value: string) => ipcRenderer.invoke('settings:set', key, value),
   settingsSetMany: (data: Record<string, string>) => ipcRenderer.invoke('settings:setMany', data),

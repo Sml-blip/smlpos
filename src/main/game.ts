@@ -113,5 +113,14 @@ export function createGame(db: Database.Database) {
     if (!c.enabled || !c.current_id) return null
     return drawById(c.current_id)?.ranking.slice(0,3).find(p=>p.id===id)?.phone ?? null
   }
-  return {state, toggle, join, change:change.immediate, config, contact}
+  const reset = db.transaction(() => {
+    const c = config()
+    if (!c.enabled) throw Error('Activez le jeu')
+    // Retire entries without removing the sales or the immutable draw history.
+    db.prepare('UPDATE game_entries SET deleted=1 WHERE deadline=? AND deleted=0').run(c.deadline)
+    db.prepare('UPDATE game_config SET current_id=NULL, deadline=? WHERE id=1')
+      .run(new Date(new Date().getFullYear()+1,0,1).getTime())
+    return state()
+  })
+  return {state, toggle, join, change:change.immediate, config, contact, reset:reset.immediate}
 }

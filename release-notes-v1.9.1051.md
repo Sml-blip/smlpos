@@ -1,0 +1,1 @@
+Paramètres → POS → Mode Jeu : « Réinitialiser le jeu » rouvre les inscriptions avec une liste vide après confirmation et saisie du PIN de trésorerie. Les ventes et les anciens tirages sont conservés. Rouvrez le tirage local après la réinitialisation.

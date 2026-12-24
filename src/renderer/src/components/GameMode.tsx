@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Trophy, ExternalLink } from 'lucide-react'
+import { Trophy, ExternalLink, RotateCcw } from 'lucide-react'
 import type { Vente } from '../lib/types'
 
 export type GameState = {
@@ -26,15 +26,21 @@ export function GameSettings(){
   const [pin,setPin]=useState('')
   const [info,setInfo]=useState('')
   const [busy,setBusy]=useState(false)
-  async function handle(admin:boolean){
+  const [confirmReset,setConfirmReset]=useState(false)
+  async function handle(action:'admin'|'toggle'|'reset'){
     if(!game || busy)return
     setBusy(true)
     setInfo('')
     try{
-      if(admin){
+      if(action==='reset'){
+        setGame(await window.api.gameReset(pin))
+        setConfirmReset(false)
+        setInfo('Jeu réinitialisé · inscriptions ouvertes. Rouvrez le tirage local pour la nouvelle partie.')
+      } else if(action==='admin'){
         const origin=await window.api.gameAdmin(pin)
         setInfo('Page ouverte · '+origin+' · accès privé pendant 1 h')
       } else {
+        setConfirmReset(false)
         setGame(await window.api.gameToggle(!game.enabled))
       }
     }catch(err){setInfo(message(err))}
@@ -44,16 +50,25 @@ export function GameSettings(){
     <div className="flex items-center gap-3">
       <Trophy aria-hidden="true"/><h3 className="flex-1 font-bold">Mode Jeu · Nouvel An</h3>
       <button type="button" role="switch" aria-checked={!!game?.enabled} aria-label="Mode Jeu" disabled={!game||busy}
-        onClick={()=>void handle(false)} className={'rounded-full px-5 py-2 font-bold '+(game?.enabled?'bg-amber-950 text-white':'bg-white')}>
+        onClick={()=>void handle('toggle')} className={'rounded-full px-5 py-2 font-bold '+(game?.enabled?'bg-amber-950 text-white':'bg-white')}>
         {game?.enabled?'Activé':'Désactivé'}
       </button>
     </div>
     <p className="text-xs">Activation immédiate sur ce PC. Après chaque vente, proposez une inscription facultative. Un numéro = une chance. Désactiver conserve les inscriptions.</p>
     {game?.enabled && <>
       <p className="text-sm font-bold">{game.count} participant(s) · {game.locked?'Tirage enregistré':'Clôture le '+new Date(game.deadline).toLocaleDateString('fr-FR')}</p>
-      <form className="flex flex-wrap gap-2" onSubmit={e=>{e.preventDefault();void handle(true)}}>
+      {confirmReset && <p role="alert" className="rounded-xl bg-white p-3 text-sm text-red-900">
+        Repartir avec 0 participant ? La liste active et le podium seront retirés. Les ventes et les tirages archivés restent intacts.
+      </p>}
+      <form className="flex flex-wrap gap-2" onSubmit={e=>{e.preventDefault();void handle(confirmReset?'reset':'admin')}}>
         <input aria-label="PIN trésorerie" type="password" required autoComplete="off" placeholder="PIN trésorerie" className="rounded-full bg-white px-4 py-2 text-sm" value={pin} onChange={e=>setPin(e.target.value)}/>
-        <button disabled={busy} className="flex items-center gap-2 bg-amber-950 text-white font-bold rounded-full px-4 py-2 text-sm"><ExternalLink size={16}/> Ouvrir le tirage local</button>
+        {confirmReset ? <>
+          <button disabled={busy} className="rounded-full bg-red-700 text-white font-bold px-4 py-2 text-sm">Oui, réinitialiser</button>
+          <button type="button" disabled={busy} onClick={()=>{setConfirmReset(false);setPin('');setInfo('')}} className="rounded-full bg-white px-4 py-2 text-sm">Annuler</button>
+        </> : <>
+          <button disabled={busy} className="flex items-center gap-2 bg-amber-950 text-white font-bold rounded-full px-4 py-2 text-sm"><ExternalLink size={16}/> Ouvrir le tirage local</button>
+          <button type="button" disabled={busy} onClick={()=>{setInfo('');setConfirmReset(true)}} className="flex items-center gap-2 rounded-full border border-red-400 px-4 py-2 text-sm font-bold text-red-800"><RotateCcw size={16}/> Réinitialiser le jeu</button>
+        </>}
       </form>
     </>}
     <p role="status" className="text-xs">{info}</p>
