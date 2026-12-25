@@ -93,7 +93,8 @@ export function GameCard({game}:{game:GameState}){
   </section>
 }
 
-export function GameInvite({sale,close}:{sale:Vente;close:(updated?:GameState)=>void}){
+export type GameTransaction = Pick<Vente,'id'|'numero'|'client_nom'|'client_tel'> & { sourceType?: 'VENTE'|'REPARATION' }
+export function GameInvite({sale,close}:{sale:GameTransaction;close:(updated?:GameState)=>void}){
   const [name,setName]=useState(sale.client_nom || '')
   const [phone,setPhone]=useState(sale.client_tel || '')
   const [error,setError]=useState('')
@@ -101,7 +102,7 @@ export function GameInvite({sale,close}:{sale:Vente;close:(updated?:GameState)=>
   async function submit(){
     if(busy)return
     setBusy(true)
-    try{close(await window.api.gameJoin(sale.id,name,phone))}
+    try{close(await window.api.gameJoin(sale.id,name,phone,sale.sourceType))}
     catch(err){setError(message(err));setBusy(false)}
   }
   return <div className="fixed inset-0 z-[200] bg-black/45 grid place-items-center p-4"
@@ -109,7 +110,7 @@ export function GameInvite({sale,close}:{sale:Vente;close:(updated?:GameState)=>
     <style>{'@media(prefers-reduced-motion:no-preference){@keyframes prizeIn{from{opacity:0;transform:translateY(24px) scale(.85) rotate(-3deg)}}.prize-in{animation:prizeIn .45s cubic-bezier(.2,1.5,.5,1)}}'}</style>
     <form role="dialog" aria-modal="true" aria-labelledby="game-title" onSubmit={e=>{e.preventDefault();void submit()}}
       className="prize-in w-full max-w-md max-h-full overflow-auto bg-yellow-100 text-amber-950 rounded-[32px] p-7 space-y-4 shadow-2xl">
-      <div className="flex gap-3 items-center text-sm font-bold"><Trophy size={30}/> Vente enregistrée · {sale.numero}</div>
+      <div className="flex gap-3 items-center text-sm font-bold"><Trophy size={30}/> Transaction enregistrée · {sale.numero}</div>
       <h2 id="game-title" className="text-3xl font-black">Une chance de gagner ?</h2>
       <p className="text-sm">Avec l’accord du client uniquement. Nom et aperçu des achats visibles au tirage. Téléphone privé pour le contact. Une chance par numéro.</p>
       <input required autoFocus maxLength={80} aria-label="Nom du participant" placeholder="Prénom ou nom" className="w-full rounded-2xl bg-white px-4 py-3" value={name} onChange={e=>setName(e.target.value)}/>

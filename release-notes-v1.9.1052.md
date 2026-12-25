@@ -1,0 +1,1 @@
+Mode Jeu : les réparations dont le paiement est confirmé (montant > 0) ouvrent désormais l’inscription au tirage comme les ventes et services POS payés. Les devis, ventes annulées et réparations impayées restent exclus, et la déduplication par téléphone s’applique sur l’ensemble des transactions.

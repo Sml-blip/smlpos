@@ -37,6 +37,7 @@ export function createGame(db: Database.Database) {
     CREATE INDEX IF NOT EXISTS game_season ON game_entries(deadline,deleted);
     CREATE TABLE IF NOT EXISTS game_draws (id TEXT PRIMARY KEY, deadline INTEGER, result TEXT NOT NULL);
   `)
+  try { db.exec("ALTER TABLE game_entries ADD COLUMN source_type TEXT NOT NULL DEFAULT 'VENTE'") } catch { /* already added */ }
   const config = () => db.prepare('SELECT * FROM game_config WHERE id=1').get() as Config
   const drawById = (id: string | null): Draw | null => {
     if (!id) return null
@@ -46,7 +47,12 @@ export function createGame(db: Database.Database) {
   const active = "v.type='VENTE' AND COALESCE(v.type_vente,'TICKET')!='DEVIS' AND COALESCE(v.statut,'ACTIVE')!='ANNULEE'"
   function pool(deadline: number) {
     return eligible(db.prepare(`SELECT g.id,g.name,g.phone,g.hint FROM game_entries g
-      JOIN ventes v ON v.id=g.sale WHERE g.deleted=0 AND g.deadline=? AND ${active}
+      LEFT JOIN ventes v ON g.source_type='VENTE' AND v.id=g.sale
+      LEFT JOIN reparations r ON g.source_type='REPARATION' AND r.id=g.sale
+      WHERE g.deleted=0 AND g.deadline=? AND (
+        (g.source_type='VENTE' AND ${active}) OR
+        (g.source_type='REPARATION' AND r.total_final>0 AND r.notes_technicien LIKE '%[SMLPOS_PAYMENT]%"paid":true%')
+      )
       ORDER BY g.rowid DESC`).all(deadline) as Entry[])
   }
   function state(admin = false) {
@@ -67,17 +73,26 @@ export function createGame(db: Database.Database) {
     db.prepare('UPDATE game_config SET enabled=?,deadline=CASE WHEN deadline=0 THEN ? ELSE deadline END WHERE id=1').run(+enabled,deadline)
     return state()
   }
-  function join(sale: string, name: string, raw: string) {
+  function join(sale: string, name: string, raw: string, sourceType = 'VENTE') {
     const c = config()
     if (!c.enabled || c.current_id || Date.now()>=c.deadline) throw Error('Inscriptions fermées')
     const phone = normalizePhone(raw)
     name = name.trim().replace(/\s+/g,' ')
     if (!phone || !name || name.length>80) throw Error('Vérifiez le nom et le téléphone (8 chiffres ou indicatif +).')
-    if (!db.prepare(`SELECT 1 FROM ventes v WHERE v.id=? AND ${active}`).get(sale)) throw Error('Vente non admissible')
-    const items = db.prepare('SELECT designation FROM lignes_vente WHERE vente_id=? ORDER BY rowid LIMIT 2').all(sale) as {designation:string}[]
-    const hint = items.map(i=>i.designation).join(' · ').slice(0,90)
-    db.prepare('INSERT OR IGNORE INTO game_entries(id,deadline,sale,name,phone,hint) VALUES(?,?,?,?,?,?)')
-      .run(randomUUID(),c.deadline,sale,name,phone,hint)
+    let hint = ''
+    if (sourceType === 'VENTE') {
+      if (!db.prepare(`SELECT 1 FROM ventes v WHERE v.id=? AND ${active}`).get(sale)) throw Error('Vente non admissible')
+      const items = db.prepare('SELECT designation FROM lignes_vente WHERE vente_id=? ORDER BY rowid LIMIT 2').all(sale) as {designation:string}[]
+      hint = items.map(i=>i.designation).join(' · ').slice(0,90)
+    } else if (sourceType === 'REPARATION') {
+      const row = db.prepare(`SELECT type_appareil,description_panne FROM reparations
+        WHERE id=? AND total_final>0 AND notes_technicien LIKE '%[SMLPOS_PAYMENT]%"paid":true%'`)
+        .get(sale) as {type_appareil:string|null;description_panne:string|null}|undefined
+      if (!row) throw Error('Réparation non payée')
+      hint = ['Réparation',row.type_appareil,row.description_panne].filter(Boolean).join(' · ').slice(0,90)
+    } else throw Error('Type de transaction non admissible')
+    db.prepare('INSERT OR IGNORE INTO game_entries(id,deadline,sale,name,phone,hint,source_type) VALUES(?,?,?,?,?,?,?)')
+      .run(randomUUID(),c.deadline,sale,name,phone,hint,sourceType)
     return state()
   }
 

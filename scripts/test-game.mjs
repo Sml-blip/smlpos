@@ -21,6 +21,7 @@ function fixture(){
  }})
  db.exec(`CREATE TABLE ventes(id TEXT PRIMARY KEY, type TEXT DEFAULT 'VENTE',type_vente TEXT DEFAULT 'TICKET',statut TEXT DEFAULT 'ACTIVE');
  CREATE TABLE lignes_vente(vente_id TEXT,designation TEXT);
+ CREATE TABLE reparations(id TEXT PRIMARY KEY,total_final REAL,notes_technicien TEXT,type_appareil TEXT,description_panne TEXT);
  CREATE TABLE app_settings(key TEXT,value TEXT);
  INSERT INTO app_settings VALUES('caisse_interne_pin','test');
  INSERT INTO ventes(id) VALUES ('1'),('2'),('3'),('4'),('5'),('6');
@@ -68,6 +69,21 @@ test('withdrawal, cancellation and small podium',()=>{
  db.exec("UPDATE ventes SET statut='ANNULEE' WHERE id='1'")
  g.change('draw','','')
  assert.deepEqual(g.state(true).result.podium.map(p=>p.name),['B'])
+})
+test('paid repair enters draw once; unpaid repair is excluded',()=>{
+ const db=fixture(),g=game.createGame(db)
+ g.toggle(true)
+ db.exec(`INSERT INTO reparations VALUES
+ ('r1',90,'[SMLPOS_PAYMENT]{"paid":true}','PC','Écran'),
+ ('r2',90,'[SMLPOS_PAYMENT]{"paid":false}','Téléphone','Écran')`)
+ assert.equal(g.join('r1','Client','22444555','REPARATION').count,1)
+ assert.match(g.state().recent[0].hint,/Réparation · PC/)
+ assert.throws(()=>g.join('r2','Autre','22555666','REPARATION'),/non payée/)
+ assert.equal(g.join('r1','Client','22444555','REPARATION').count,1)
+ g.change('draw','','')
+ assert.equal(g.state(true).result.podium.length,1)
+ db.exec("UPDATE reparations SET notes_technicien='[SMLPOS_PAYMENT]{\"paid\":false}' WHERE id='r1'")
+ assert.equal(g.state().count,1) // frozen draw stays unchanged
 })
 test('reset reopens registration, preserves sales and draw history across restart',()=>{
  const db=fixture(),g=game.createGame(db)

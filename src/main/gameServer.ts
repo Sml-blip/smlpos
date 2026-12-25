@@ -18,7 +18,7 @@ export function setupGame(db: Database.Database) {
     if (!enabled) stop()
     return game().toggle(enabled)
   })
-  ipcMain.handle('game:join', (_, sale:string, name:string, phone:string) => game().join(sale,name,phone))
+  ipcMain.handle('game:join', (_, sale:string, name:string, phone:string, sourceType?:string) => game().join(sale,name,phone,sourceType))
   function verifyAdmin(pin:string) {
     if (!game().config().enabled) throw Error('Activez le jeu')
     if (Date.now()<retryAt) throw Error('Patientez une minute')

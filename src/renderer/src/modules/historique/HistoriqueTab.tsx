@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, Fragment, type ReactNode } from 'react'
+import { GameInvite, useGame, type GameTransaction } from '../../components/GameMode'
 import type { Vente, LigneVente, Reparation, Document as DocType, Produit } from '../../lib/types'
 
 interface Client { id: string; nom: string; telephone?: string; adresse?: string; matricule_fiscal?: string; solde_credit: number }
@@ -134,6 +135,8 @@ function loadStoredDate(key: string, fallback: string): string {
 }
 
 export default function HistoriqueTab() {
+  const { game, setGame } = useGame()
+  const [gameInvite, setGameInvite] = useState<GameTransaction | null>(null)
   const { currentOperateur, currentShift } = useAppStore()
   const initialPreset = loadStoredPreset()
   const monthRange = getDateRange('month')
@@ -707,9 +710,19 @@ export default function HistoriqueTab() {
           repair={paymentRepair}
           currentShift={currentShift}
           onClose={() => setPaymentRepair(null)}
-          onSaved={() => { setPaymentRepair(null); void load() }}
+          onSaved={() => {
+            if (game?.accepting && Date.now() < game.deadline) setGameInvite({
+              id: paymentRepair.id, numero: paymentRepair.numero, client_nom: paymentRepair.client_nom ?? '',
+              client_tel: paymentRepair.client_tel ?? '', sourceType: 'REPARATION'
+            })
+            setPaymentRepair(null); void load()
+          }}
         />
       )}
+      {gameInvite && <GameInvite sale={gameInvite} close={updated => {
+        if (updated) setGame(updated)
+        setGameInvite(null)
+      }}/>}
       {/* New Document Modal */}
       {showNewDoc && (
         <NewDocumentModal

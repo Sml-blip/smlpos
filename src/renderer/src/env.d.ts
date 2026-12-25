@@ -257,7 +257,7 @@ interface Window {
     settingsGetAll: () => Promise<Record<string, string>>
     gameState: () => Promise<import('./components/GameMode').GameState>
     gameToggle: (enabled:boolean) => Promise<import('./components/GameMode').GameState>
-    gameJoin: (sale:string,name:string,phone:string) => Promise<import('./components/GameMode').GameState>
+    gameJoin: (sale:string,name:string,phone:string,sourceType?:string) => Promise<import('./components/GameMode').GameState>
     gameAdmin: (pin:string) => Promise<string>
     gameReset: (pin:string) => Promise<import('./components/GameMode').GameState>
     settingsGet: (key: string) => Promise<string | null>
