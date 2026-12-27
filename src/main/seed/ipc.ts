@@ -79,6 +79,9 @@ export function registerSeedIpc(legacyQueue: () => { pending: number; failed: nu
 
   ipcMain.handle('seed:pendingDevices', () => wrap(() => svc().pendingDevices()))
   ipcMain.handle('seed:approveDevice', (_e, id:string, code:string) => wrap(() => svc().approveDevice(id,code)))
+  ipcMain.handle('seed:denyDevice', (_e, id:string) => wrap(() => svc().denyDevice(String(id))))
+  ipcMain.handle('team:createInvite', (_e, userId:string) => wrap(() => svc().createInvite(String(userId))))
+  ipcMain.handle('team:claimInvite', (_e, baseUrl:string, code:string) => wrap(() => svc().claimInvite(String(baseUrl), String(code))))
   ipcMain.handle('seed:revokeDevice', (_e, id:string) => wrap(() => svc().revokeDevice(String(id))))
   ipcMain.handle('team:listUsers', () => wrap(() => svc().listUsers()))
   ipcMain.handle('team:createUser', (_e, input: {username:string; displayName:string; password:string; role:'admin'|'manager'|'cashier'; permissions?:Record<string,boolean>}) => wrap(() => svc().createUser(input)))

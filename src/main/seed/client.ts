@@ -94,6 +94,9 @@ export class BackendClient {
   }
   pendingDevices() { return this.adapter.pendingDevices() }
   approveDevice(id:string, code:string) { return this.adapter.approveDevice(id,code) }
+  denyDevice(id:string) { return this.adapter.denyDevice(id) }
+  createInvite(userId:string) { return this.adapter.createInvite(userId) }
+  claimInvite(code:string) { return this.adapter.claimInvite(code) }
   revokeDevice(id:string) { return this.adapter.revokeDevice(id) }
   listUsers() { return this.adapter.listUsers() }
   createUser(input:{username:string; displayName:string; password:string; role:'admin'|'manager'|'cashier'; permissions?:Record<string,boolean>}) { return this.adapter.createUser(input) }

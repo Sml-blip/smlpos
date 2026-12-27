@@ -5,6 +5,7 @@ import SplashScreen from './components/SplashScreen'
 import LockScreen from './components/LockScreen'
 import TitleBar from './components/TitleBar'
 import MultiDevicePanel from './components/MultiDevicePanel'
+import DeviceApprovalPopup from './components/DeviceApprovalPopup'
 import StatusBar from './components/StatusBar'
 import POSTab from './modules/pos/POSTab'
 import HistoriqueTab from './modules/historique/HistoriqueTab'
@@ -383,6 +384,7 @@ export default function App() {
         />
       )}
 
+      <DeviceApprovalPopup />
       <ToastProvider />
     </div>
     </PrintManagerProvider>

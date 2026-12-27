@@ -10,6 +10,7 @@ export async function migrate(pool: Pool) {
     await client.query(await readFile(new URL('../schema/schema.sql', import.meta.url),'utf8'))
     await client.query(await readFile(new URL('../migrations/20261226_device_approval.sql',import.meta.url),'utf8'))
     await client.query(await readFile(new URL('../migrations/20261227_team_users.sql',import.meta.url),'utf8'))
+    await client.query(await readFile(new URL('../migrations/20261227_device_invites.sql',import.meta.url),'utf8'))
     await client.query(await readFile(new URL('../schema/sync2.sql', import.meta.url),'utf8'))
     await client.query('COMMIT')
   } catch(error) { await client.query('ROLLBACK'); throw error } finally { client.release() }

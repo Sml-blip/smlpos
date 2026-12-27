@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Users, Shield, Monitor, Smartphone, Laptop, CheckCircle2, RefreshCw, KeyRound, UserPlus, Ban, RotateCcw, Copy } from 'lucide-react'
-import type { SeedApi, SeedPanelStatus, TeamPermissionKey, TeamRole, TeamUser } from '../../lib/seedTypes'
+import { Users, Shield, Monitor, Smartphone, Laptop, CheckCircle2, RefreshCw, KeyRound, UserPlus, Ban, RotateCcw, Copy, QrCode } from 'lucide-react'
+import type { DeviceInvite, PendingDeviceRequest, SeedApi, SeedPanelStatus, TeamPermissionKey, TeamRole, TeamUser } from '../../lib/seedTypes'
 import { friendlySyncError } from '../../lib/syncErrors'
 import { showToast } from '../../lib/toast'
 import { cn } from '../../lib/utils'
@@ -32,7 +32,8 @@ const DEFAULT_ROLE_PERMS: Record<TeamRole, Record<TeamPermissionKey, boolean>> =
 export default function TeamSyncSection() {
   const [status, setStatus] = useState<SeedPanelStatus | null>(null)
   const [users, setUsers] = useState<TeamUser[]>([])
-  const [pending, setPending] = useState<Array<{ device_id: string; username: string; name: string; platform: string }>>([])
+  const [pending, setPending] = useState<PendingDeviceRequest[]>([])
+  const [inviteModal, setInviteModal] = useState<DeviceInvite | null>(null)
   const [codes, setCodes] = useState<Record<string, string>>({})
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -144,8 +145,8 @@ export default function TeamSyncSection() {
     setResetPassword('')
   }
 
-  const handleApprove = async (deviceId: string) => {
-    const code = (codes[deviceId] ?? '').trim().toLowerCase()
+  const handleApprove = async (deviceId: string, directCode?: string) => {
+    const code = (directCode ?? codes[deviceId] ?? '').trim().toLowerCase()
     const res = await api.seedApproveDevice(deviceId, code)
     if (!res.ok) {
       setError(friendlySyncError(res.error))
@@ -154,6 +155,27 @@ export default function TeamSyncSection() {
     showToast('success', 'Appareil autorisé')
     setPending(prev => prev.filter(d => d.device_id !== deviceId))
     await refresh()
+  }
+
+  const handleDeny = async (deviceId: string) => {
+    const res = await api.seedDenyDevice(deviceId)
+    if (!res.ok) {
+      setError(friendlySyncError(res.error))
+      return
+    }
+    showToast('info', 'Demande refusée')
+    setPending(prev => prev.filter(d => d.device_id !== deviceId))
+  }
+
+  const handleInvite = async (user: TeamUser) => {
+    const res = await api.teamCreateInvite(user.id)
+    if (!res.ok) {
+      setError(friendlySyncError(res.error))
+      return
+    }
+    setInviteModal(res.data)
+    await navigator.clipboard.writeText(res.data.code).catch(() => {})
+    showToast('success', `Code d’invitation copié : ${res.data.code}`)
   }
 
   const handleRevoke = async (deviceId: string, name: string) => {
@@ -252,30 +274,89 @@ export default function TeamSyncSection() {
               <div className="flex items-center gap-2.5">
                 {deviceIcon(req.platform)}
                 <div>
-                  <p className="text-sm font-semibold">{req.name} · {req.username}</p>
-                  <p className="text-[11px] text-text-muted">{req.platform} · {req.device_id}</p>
+                  <p className="text-sm font-semibold">{req.display_name || req.username} · {req.name}</p>
+                  <p className="text-[11px] text-text-muted">{req.platform} · Code écran : <strong className="font-mono text-violet-900">{req.match_code || '—'}</strong></p>
                 </div>
               </div>
               <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  maxLength={16}
-                  placeholder="Code 16 car."
-                  value={codes[req.device_id] ?? ''}
-                  onChange={e => setCodes(prev => ({ ...prev, [req.device_id]: e.target.value.trim().toLowerCase() }))}
-                  className="px-2.5 py-1.5 rounded-lg border border-border text-xs font-mono w-36"
-                />
-                <button
-                  type="button"
-                  disabled={!/^[a-f0-9]{16}$/.test(codes[req.device_id] ?? '')}
-                  onClick={() => void handleApprove(req.device_id)}
-                  className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold disabled:opacity-40 hover:bg-emerald-700"
-                >
-                  Autoriser
-                </button>
+                {req.code ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => void handleDeny(req.device_id)}
+                      className="px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-800 text-xs font-bold hover:bg-rose-100"
+                    >
+                      Refuser
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleApprove(req.device_id, req.code)}
+                      className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700"
+                    >
+                      Autoriser
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <input
+                      type="text"
+                      maxLength={16}
+                      placeholder="Code 16 car."
+                      value={codes[req.device_id] ?? ''}
+                      onChange={e => setCodes(prev => ({ ...prev, [req.device_id]: e.target.value.trim().toLowerCase() }))}
+                      className="px-2.5 py-1.5 rounded-lg border border-border text-xs font-mono w-36"
+                    />
+                    <button
+                      type="button"
+                      disabled={!/^[a-f0-9]{16}$/.test(codes[req.device_id] ?? '')}
+                      onClick={() => void handleApprove(req.device_id)}
+                      className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold disabled:opacity-40 hover:bg-emerald-700"
+                    >
+                      Autoriser
+                    </button>
+                  </>
+                )}
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {inviteModal && (
+        <div className="fixed inset-0 z-[10060] flex items-center justify-center bg-black/50 p-4" onClick={() => setInviteModal(null)}>
+          <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl space-y-4 text-center" onClick={e => e.stopPropagation()}>
+            <h4 className="font-bold text-base text-slate-900">Inviter {inviteModal.displayName}</h4>
+            <p className="text-xs text-slate-600">
+              Saisissez ce code à usage unique sur le <strong>2nd PC</strong> (valable 10 minutes) :
+            </p>
+            <div className="rounded-2xl border-2 border-violet-200 bg-violet-50 py-4">
+              <span className="font-mono text-3xl font-black tracking-[0.25em] text-violet-900 select-all">
+                {inviteModal.code}
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-500">
+              Identifiant : <strong>{inviteModal.username}</strong> · Serveur : {inviteModal.serverUrl}
+            </p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  void navigator.clipboard.writeText(inviteModal.code)
+                  showToast('success', 'Code copié')
+                }}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-violet-600 px-3 py-2 text-xs font-bold text-white hover:bg-violet-700"
+              >
+                <Copy size={13} /> Copier le code
+              </button>
+              <button
+                type="button"
+                onClick={() => setInviteModal(null)}
+                className="rounded-xl border border-border px-4 py-2 text-xs font-semibold hover:bg-muted"
+              >
+                Fermer
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
@@ -373,6 +454,14 @@ export default function TeamSyncSection() {
                       <option value="manager">{ROLE_LABEL.manager}</option>
                       <option value="admin">{ROLE_LABEL.admin}</option>
                     </select>
+                    <button
+                      type="button"
+                      onClick={() => void handleInvite(user)}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-violet-200 bg-violet-50 text-violet-900 text-[11px] font-bold hover:bg-violet-100"
+                      title="Créer un code d’invitation à usage unique (10 min)"
+                    >
+                      <QrCode size={12} /> Inviter
+                    </button>
                     <button
                       type="button"
                       onClick={() => setResetUserId(resetUserId === user.id ? null : user.id)}

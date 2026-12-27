@@ -163,10 +163,19 @@ export class ServerAdapter {
   }
 
   pendingDevices() {
-    return this.authorized<{requests: Array<{device_id:string; username:string; name:string; platform:string}>}>('GET','/devices/pending')
+    return this.authorized<{requests: Array<{device_id:string; username:string; display_name?:string; name:string; platform:string; code?:string; match_code?:string; requested_at?:string}>}>('GET','/devices/pending')
   }
   approveDevice(id:string, code:string) {
     return this.authorized<{ok:boolean}>('POST','/devices/'+encodeURIComponent(id)+'/approve',{code})
+  }
+  denyDevice(id:string) {
+    return this.authorized<{ok:boolean}>('POST','/devices/'+encodeURIComponent(id)+'/deny',{})
+  }
+  createInvite(userId:string) {
+    return this.authorized<{code:string; serverUrl:string; username:string; displayName:string; role:string; expiresAt:string; qrPayload:string}>('POST','/invites',{userId})
+  }
+  claimInvite(code:string) {
+    return this.request<{serverUrl:string; username:string; displayName:string; role:string}>('POST','/invites/claim',{code},false)
   }
   revokeDevice(id:string) {
     return this.authorized<{ok:boolean}>('POST','/devices/'+encodeURIComponent(id)+'/revoke',{})

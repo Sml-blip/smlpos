@@ -73,6 +73,35 @@ test('team sync: /users management, permissions, shared shift lock, and explicit
     assert.equal(amira.permissions.sell, true)
     assert.equal(amira.permissions.users, false)
 
+    // Create a single-use 6-char invite code for Amira & claim it
+    const inviteRes = await req('/invites', 'POST', { userId: amira.id }, seedToken)
+    assert.equal(inviteRes.status, 201)
+    const invite = await inviteRes.json() as { code: string; username: string; displayName: string }
+    assert.match(invite.code, /^[A-Z0-9]{6}$/)
+    assert.equal(invite.username, 'amira')
+    const claimRes = await req('/invites/claim', 'POST', { code: invite.code })
+    assert.equal(claimRes.status, 200)
+    const claimed = await claimRes.json() as { username: string; displayName: string }
+    assert.equal(claimed.username, 'amira')
+    assert.equal(claimed.displayName, 'Amira')
+    // Single-use: second claim fails
+    assert.equal((await req('/invites/claim', 'POST', { code: invite.code })).status, 404)
+
+    // Test deny flow on a pending device request
+    const deniedId = newId()
+    const deniedSecret = deniedId.replaceAll('-', '').repeat(2)
+    assert.equal((await req('/auth/login', 'POST', {
+      username: 'amira', password: 'amira-temp-password', deviceId: deniedId, deviceSecret: deniedSecret, deviceName: 'Temp Phone', platform: 'android',
+    })).status, 403)
+    const pendingList = await (await req('/devices/pending', 'GET', undefined, seedToken)).json() as { requests: Array<{ device_id: string; match_code: string; code: string }> }
+    const deniedRow = pendingList.requests.find(r => r.device_id === deniedId)
+    assert.ok(deniedRow)
+    assert.match(deniedRow.match_code, /^\d{4}$/)
+    assert.equal(deniedRow.code, digest(deniedSecret).slice(0, 16))
+    assert.equal((await req(`/devices/${deniedId}/deny`, 'POST', {}, seedToken)).status, 200)
+    const afterDeny = await (await req('/devices/pending', 'GET', undefined, seedToken)).json() as { requests: Array<{ device_id: string }> }
+    assert.equal(afterDeny.requests.some(r => r.device_id === deniedId), false)
+
     // Approve 2nd PC for Amira
     const pc2Id = newId()
     const pc2Secret = pc2Id.replaceAll('-', '').repeat(2)

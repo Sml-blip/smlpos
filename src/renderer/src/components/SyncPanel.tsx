@@ -36,6 +36,7 @@ export default function SyncPanel({ onClose, mode = 'manage' }: { onClose: () =>
   const [phrase, setPhrase] = useState('')
   const [joinPhrase, setJoinPhrase] = useState('')
   const [form, setForm] = useState({ url: typeof __SML_TEST_BUILD__ !== 'undefined' && __SML_TEST_BUILD__ ? 'http://127.0.0.1:23001' : 'https://api.pos.sml.boutique', username: '', password: '', name: 'PC Caisse 2' })
+  const [inviteCode, setInviteCode] = useState('')
   const [joinStage, setJoinStage] = useState<JoinStage>('credentials')
   const [rejected, setRejected] = useState<SeedRejectedOp[] | null>(null)
   const alive = useRef(true)
@@ -182,6 +183,21 @@ export default function SyncPanel({ onClose, mode = 'manage' }: { onClose: () =>
                   </ol>
 
                   {needsRegistration && joinStage === 'credentials' && <form onSubmit={registerForJoin} className="space-y-3 rounded-2xl border border-border bg-white p-5 shadow-sm">
+                    <div className="rounded-xl border border-violet-200 bg-violet-50 p-3 flex flex-wrap items-end gap-2">
+                      <label className="flex-1 min-w-[140px] text-xs font-bold text-violet-900">Code d’invitation (6 car.)
+                        <input value={inviteCode} maxLength={6} placeholder="EX: AB7K2M" onChange={event => setInviteCode(event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} className="mt-1 w-full rounded-lg border border-violet-300 bg-white px-2.5 py-1.5 font-mono text-sm tracking-widest uppercase" />
+                      </label>
+                      <button type="button" disabled={!!busy || inviteCode.length !== 6} onClick={() => void act('invite', async () => {
+                        const r = await api.teamClaimInvite(form.url, inviteCode)
+                        if (r.ok) {
+                          setForm(cur => ({ ...cur, url: r.data.serverUrl, username: r.data.username }))
+                          setInviteCode('')
+                        }
+                        return r
+                      })} className="rounded-lg bg-violet-700 px-3 py-2 text-xs font-bold text-white hover:bg-violet-800 disabled:opacity-40">
+                        Remplir automatiquement
+                      </button>
+                    </div>
                     <label className="block font-semibold">Adresse du serveur<input type="url" autoComplete="url" required value={form.url} onChange={event => setForm({ ...form, url: event.target.value })} className="mt-1 w-full rounded-xl border border-border bg-surface px-3 py-2.5 font-normal" /></label>
                     <label className="block font-semibold">Nom d’utilisateur<input autoComplete="username" required maxLength={80} value={form.username} onChange={event => setForm({ ...form, username: event.target.value })} className="mt-1 w-full rounded-xl border border-border bg-surface px-3 py-2.5 font-normal" /></label>
                     <label className="block font-semibold">Mot de passe<input type="password" autoComplete="current-password" required maxLength={256} value={form.password} onChange={event => setForm({ ...form, password: event.target.value })} className="mt-1 w-full rounded-xl border border-border bg-surface px-3 py-2.5 font-normal" /></label>

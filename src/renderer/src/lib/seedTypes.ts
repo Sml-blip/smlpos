@@ -88,6 +88,27 @@ export interface SeedPanelStatus {
 
 export interface SeedRejectedOp { op_id: string; table_name: string; pk: string; code: string; message: string; at: string }
 
+export interface PendingDeviceRequest {
+  device_id: string
+  username: string
+  display_name?: string
+  name: string
+  platform: string
+  code?: string
+  match_code?: string
+  requested_at?: string
+}
+
+export interface DeviceInvite {
+  code: string
+  serverUrl: string
+  username: string
+  displayName: string
+  role: string
+  expiresAt: string
+  qrPayload: string
+}
+
 export interface SeedApi {
   sync2PrepareReplica: (phrase: string) => Promise<SeedResult<void>>
   sync2JoinReplica: () => Promise<SeedResult<void>>
@@ -95,8 +116,11 @@ export interface SeedApi {
   sync2Retry: () => Promise<SeedResult<void>>
   sync2Export: () => Promise<SeedResult<string | null>>
   seedStatus: (force?: boolean) => Promise<SeedResult<SeedPanelStatus>>
-  seedPendingDevices: () => Promise<SeedResult<{requests:Array<{device_id:string; username:string; name:string; platform:string}>}>>
+  seedPendingDevices: () => Promise<SeedResult<{requests: PendingDeviceRequest[]}>>
   seedApproveDevice: (id:string, code:string) => Promise<SeedResult<{ok:boolean}>>
+  seedDenyDevice: (id:string) => Promise<SeedResult<{ok:boolean}>>
+  teamCreateInvite: (userId:string) => Promise<SeedResult<DeviceInvite>>
+  teamClaimInvite: (baseUrl:string, code:string) => Promise<SeedResult<{serverUrl:string; username:string; displayName:string; role:string}>>
   seedRevokeDevice: (id:string) => Promise<SeedResult<{ok:boolean}>>
   teamListUsers: () => Promise<SeedResult<{users: TeamUser[]}>>
   teamCreateUser: (input: {username:string; displayName:string; password:string; role:TeamRole; permissions?:Partial<Record<TeamPermissionKey, boolean>>}) => Promise<SeedResult<{user: TeamUser}>>

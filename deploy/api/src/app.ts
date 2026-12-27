@@ -53,6 +53,16 @@ const patchUserSchema = z.object({
   active: z.boolean().optional(),
 }).strict()
 const resetPasswordSchema = z.object({ password: z.string().min(8).max(256) }).strict()
+const inviteCreateSchema = z.object({ userId: uuid7.transform(id=>id.toLowerCase()) }).strict()
+const inviteClaimSchema = z.object({ code: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{6}$/) }).strict()
+function matchCodeFromHash(credentialHash: string): string {
+  return String(parseInt(credentialHash.slice(0, 8), 16) % 10000).padStart(4, '0')
+}
+function generateInviteCode(): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+  const bytes = randomBytes(6)
+  return Array.from(bytes, b => alphabet[b % alphabet.length]).join('')
+}
 type Identity = { userId: string; deviceId: string; role: string }
 const loginSchema = z.object({ username: z.string().min(1).max(80), password: z.string().min(1).max(256), deviceId: uuid7.transform(id=>id.toLowerCase()), deviceSecret:z.string().regex(/^[a-f0-9]{64}$/), deviceName: z.string().trim().min(1).max(80), platform: z.enum(['windows','android','development']) }).strict()
 const identifier = (value: string) => `"${value}"` // Only called after registry whitelist validation.
@@ -140,7 +150,8 @@ export function createApp(pool: Pool, config: Config) {
           if(!pending.rowCount)throw new ApiError(403,'DEVICE_MISMATCH','Demande différente')
           await client.query('COMMIT')
           // Pending requests consume the login rate limit until approval.
-          return c.json({code:'DEVICE_PENDING',message:'Validation sur PC 3 requise : '+secretHash.slice(0,16)},403)
+          const matchCode = matchCodeFromHash(secretHash)
+          return c.json({code:'DEVICE_PENDING',matchCode,message:'Validation sur PC 3 requise ('+matchCode+') : '+secretHash.slice(0,16)},403)
         }
         await client.query("INSERT INTO devices(id,user_id,name,platform,client_version,credential_hash,approved_by,approved_at) VALUES($1,$2,$3,$4,$5,$6,$1,now())",[data.deviceId,user.id,data.deviceName,data.platform,version,secretHash])
       } else await client.query('UPDATE devices SET last_seen_at=now(),client_version=$2,name=$3 WHERE id=$1',[data.deviceId,version,data.deviceName])
@@ -212,9 +223,51 @@ export function createApp(pool: Pool, config: Config) {
   }
   app.get('/devices/pending',async c=>{
     requirePc3(c.get('identity'))
-    const pending=await pool.query(`SELECT r.device_id,u.username,r.name,r.platform,r.requested_at FROM device_requests r
+    const pending=await pool.query(`SELECT r.device_id,u.username,COALESCE(u.display_name,u.username) AS display_name,r.name,r.platform,r.requested_at,left(r.credential_hash,16) AS code FROM device_requests r
       JOIN app_users u ON u.id=r.user_id WHERE u.active AND r.requested_at>now()-interval '15 minutes' ORDER BY requested_at`)
-    return c.json({requests:pending.rows})
+    return c.json({requests:pending.rows.map(r=>({...r,match_code:matchCodeFromHash(String(r.code))}))})
+  })
+  app.post('/devices/:id/deny',async c=>{
+    requirePc3(c.get('identity'))
+    const id=uuid7.parse(c.req.param('id')).toLowerCase()
+    await pool.query('DELETE FROM device_requests WHERE device_id=$1',[id])
+    return c.json({ok:true})
+  })
+  app.use('/invites',async(c,next)=>{await authenticate(c);await next()})
+  app.post('/invites',async c=>{
+    const identity=c.get('identity')
+    requirePc3(identity)
+    const {userId}=inviteCreateSchema.parse(await c.req.json())
+    const user=(await pool.query('SELECT id,username,COALESCE(display_name,username) AS display_name,role FROM app_users WHERE id=$1 AND active=true',[userId])).rows[0]
+    if(!user)throw new ApiError(404,'USER_NOT_FOUND','Utilisateur introuvable ou désactivé')
+    await pool.query("DELETE FROM device_invites WHERE expires_at<=now() OR used_at IS NOT NULL")
+    let code=generateInviteCode()
+    for(let i=0;i<5;i++){
+      const taken=await pool.query('SELECT 1 FROM device_invites WHERE code=$1',[code])
+      if(!taken.rowCount)break
+      code=generateInviteCode()
+    }
+    const expiresAt=new Date(Date.now()+10*60_000).toISOString()
+    await pool.query('INSERT INTO device_invites(code,user_id,created_by,expires_at) VALUES($1,$2,$3,$4)',[code,user.id,identity.userId,expiresAt])
+    const qrPayload=JSON.stringify({v:1,url:config.issuer,code,username:user.username})
+    return c.json({code,serverUrl:config.issuer,username:user.username,displayName:user.display_name,role:user.role,expiresAt,qrPayload},201)
+  })
+  app.post('/invites/claim',async c=>{
+    requireVersion(c.req.header('X-Client-Version')??'',config.minimumVersion)
+    const {code}=inviteClaimSchema.parse(await c.req.json())
+    const ip=c.req.header('X-Real-IP')??'local'
+    const bucket=digest(`invite:${ip}`)
+    const now=Date.now()
+    for(const [k,v] of attempts) if(v.until<now) attempts.delete(k)
+    const entry=attempts.get(bucket)??{count:0,until:now+15*60_000}
+    if(entry.count>=15)throw new ApiError(429,'RATE_LIMIT','Réessayez plus tard')
+    entry.count++;attempts.set(bucket,entry)
+    const row=(await pool.query(`SELECT i.code,i.expires_at,u.username,COALESCE(u.display_name,u.username) AS display_name,u.role
+      FROM device_invites i JOIN app_users u ON u.id=i.user_id
+      WHERE i.code=$1 AND i.used_at IS NULL AND i.expires_at>now() AND u.active=true`,[code])).rows[0]
+    if(!row)throw new ApiError(404,'INVITE_INVALID','Code d’invitation invalide ou expiré')
+    await pool.query('UPDATE device_invites SET used_at=now() WHERE code=$1',[code])
+    return c.json({serverUrl:config.issuer,username:row.username,displayName:row.display_name,role:row.role})
   })
   app.post('/devices/:id/approve',async c=>{
     const identity=c.get('identity')

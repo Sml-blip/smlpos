@@ -65,6 +65,7 @@ echo "    Saved DB dump: $BACKUP_DIR/pos-pre-teamsync-$STAMP.dump"
 echo "==> [2/4] Applying additive Team Sync migrations..."
 docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U pos_api -d pos < "$DEPLOY_DIR/api/migrations/20261226_device_approval.sql"
 docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U pos_api -d pos < "$DEPLOY_DIR/api/migrations/20261227_team_users.sql"
+docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U pos_api -d pos < "$DEPLOY_DIR/api/migrations/20261227_device_invites.sql"
 
 echo "==> [3/4] Updating environment gates ($MODE)..."
 upsert_env "MIN_CLIENT_VERSION" "1.9.1039"

@@ -1,6 +1,6 @@
 /** Friendly first-run messages for known API errors and browser/Electron network failures. */
 export function friendlySyncError(raw: string): string {
-  if (/^Validation sur PC 3 requise : [0-9a-f]{16}$/.test(raw)) return raw + ' · Réessayez après validation.'
+  if (/^Validation sur PC 3 requise/.test(raw)) return raw + ' · Cliquez Autoriser dans la popup du Seed PC, puis réessayez.'
   const text = raw.trim().toLowerCase()
   if (/device_limit|trois appareils|limite.{0,20}appareil/.test(text)) return 'Les 3 appareils autorisés sont déjà inscrits. Demandez à l’administrateur de libérer un appareil, puis réessayez.'
   if (/device_revoked|appareil non autorisé|appareil.{0,20}révoqué/.test(text)) return 'Cet identifiant d’appareil a été révoqué. L’administrateur doit autoriser un nouvel appareil avant de continuer.'

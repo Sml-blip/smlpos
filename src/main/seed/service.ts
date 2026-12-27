@@ -133,6 +133,25 @@ export class SeedService {
     if (!/^[a-f0-9-]{36}$/i.test(id) || !/^[a-f0-9]{16}$/.test(code)) throw new Error('Code incorrect')
     return this.approvalClient().approveDevice(id,code)
   }
+  denyDevice(id:string) {
+    if (!/^[a-f0-9-]{36}$/i.test(id)) throw new Error('Identifiant appareil invalide')
+    return this.approvalClient().denyDevice(id)
+  }
+  createInvite(userId:string) {
+    if (!/^[a-f0-9-]{36}$/i.test(userId)) throw new Error('Identifiant utilisateur invalide')
+    return this.approvalClient().createInvite(userId)
+  }
+  async claimInvite(baseUrlRaw:string, code:string) {
+    if (TEST_BUILD) throw new Error('Recette locale : envoi verrouillé')
+    const baseUrl = validateBaseUrl(baseUrlRaw)
+    const clean = code.trim().toUpperCase()
+    if (!/^[A-Z0-9]{6}$/.test(clean)) throw new Error('Code d’invitation invalide (6 caractères)')
+    const client = new BackendClient({
+      baseUrl, appVersion: this.d.appVersion, loadSession: () => null, saveSession: () => {},
+      fetchImpl: this.d.fetchImpl, sleep: this.d.sleep,
+    })
+    return client.claimInvite(clean)
+  }
   revokeDevice(id:string) {
     if (!/^[a-f0-9-]{36}$/i.test(id)) throw new Error('Identifiant appareil invalide')
     return this.approvalClient().revokeDevice(id)
