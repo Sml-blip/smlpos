@@ -1,0 +1,7 @@
+--- a/deploy/docker-compose.staging.yml
++++ b/deploy/docker-compose.staging.yml
+@@ -1,2 +1,2 @@
+-      JWT_ISSUER: http://127.0.0.1:23001
+-      SYNC_URL: http://127.0.0.1:23001
++      JWT_ISSUER: https://sync-staging.sml.boutique
++      SYNC_URL: https://sync-staging.sml.boutique

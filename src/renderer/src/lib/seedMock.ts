@@ -12,6 +12,8 @@ const status: SeedPanelStatus = {
 const ok = async () => ({ ok: true as const, data: undefined })
 export const seedMock: SeedApi = {
   sync2PrepareReplica: ok, sync2JoinReplica: ok,
+  seedPendingDevices: async () => ({ok:true,data:{requests:[]}}),
+  seedApproveDevice: async () => ({ok:false,error:'Hors ligne'}),
   seedStatus: async () => ({ ok: true, data: status }), seedRegister: ok,
   seedBackupAndCheck: async () => ({ ok: false, error: 'Prévisualisation : aucune base réelle.' }),
   seedRecheck: async () => ({ ok: false, error: 'Prévisualisation : aucune base réelle.' }),

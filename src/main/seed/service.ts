@@ -1,3 +1,5 @@
+import { createHash, randomBytes } from 'node:crypto'
+import { TEST_BUILD } from '../buildFlags'
 import Database from 'better-sqlite3'
 import { BackendClient, BackendError, validateBaseUrl, type ServerStatus, type Session, type Preflight } from './client'
 import { buildReport, pendingRows, type PendingRow, type SeedReport } from './dryRun'
@@ -110,7 +112,7 @@ export class SeedService {
 
   private getClient(): BackendClient | null {
     const baseUrl = this.d.ledger.get('base_url')
-    if (!baseUrl) return null
+    if (TEST_BUILD || !baseUrl) return null
     if (!this.client) {
       this.client = new BackendClient({
         baseUrl, appVersion: this.d.appVersion, loadSession: this.loadSession, saveSession: this.saveSession,
@@ -120,7 +122,20 @@ export class SeedService {
     return this.client
   }
 
+  private approvalClient() {
+    const client = this.getClient()
+    if (TEST_BUILD || !client) throw new Error('PC 3 requis')
+    return client
+  }
+
+  pendingDevices() { return this.approvalClient().pendingDevices() }
+  approveDevice(id:string, code:string) {
+    if (!/^[a-f0-9-]{36}$/i.test(id) || !/^[a-f0-9]{16}$/.test(code)) throw new Error('Code incorrect')
+    return this.approvalClient().approveDevice(id,code)
+  }
+
   async registerDevice(baseUrlRaw: string, username: string, password: string, deviceName: string): Promise<void> {
+    if (TEST_BUILD) throw new Error('Recette locale : envoi verrouillé')
     this.assertIdle()
     const existingInstall = captureState(this.d.liveDb(), 'install_id')
     if (existingInstall) this.d.ledger.set('install_id', existingInstall)
@@ -129,14 +144,25 @@ export class SeedService {
     if (!password) throw new Error('Password is required')
     if (!deviceName.trim()) throw new Error('Device name is required')
     const deviceId = ensureDeviceId(this.d.liveDb(), this.d.ledger.get('device_id'))
-    // Login creates or refreshes this UUIDv7 device identity on the server.
+    // Keep the request stable across restarts, including while approval is pending.
+    // Never transmit an existing device credential to another origin.
+    const slot = 'device_key_' + createHash('sha256').update(baseUrl + ':' + deviceId).digest('hex')
+    const sealed = this.d.ledger.get(slot)
+    const deviceSecret = sealed ? this.d.secrets.open(sealed) : randomBytes(32).toString('hex')
+    if (!deviceSecret || !/^[a-f0-9]{64}$/.test(deviceSecret)) throw new Error('Identité locale illisible')
+    if (!sealed) {
+      const encrypted = this.d.secrets.seal(deviceSecret)
+      if (!encrypted) throw new Error('Stockage sécurisé requis pour inscrire cet appareil')
+      this.d.ledger.set(slot, encrypted)
+    }
+    this.d.ledger.set('device_id', deviceId)
     const registrationClient = new BackendClient({
       baseUrl, appVersion: this.d.appVersion, loadSession: () => null, saveSession: () => {},
       fetchImpl: this.d.fetchImpl, sleep: this.d.sleep,
     })
     const res = await registrationClient.register(username.trim(), password, deviceId, {
       name: deviceName.trim().slice(0, 80),
-      platform: this.d.platform,
+      platform: this.d.platform, deviceSecret,
     })
     if (!res.device_id?.trim() || !res.session?.access_token || !res.session?.refresh_token || !Number.isFinite(Date.parse(res.session.expires_at))) {
       throw new Error('Invalid login response')
@@ -260,6 +286,7 @@ export class SeedService {
 
   /** The only way into an uploadable state. Nothing uploads before this succeeds. */
   async approve(phrase: string): Promise<void> {
+    if (TEST_BUILD) throw new Error('Recette locale : envoi verrouillé')
     this.assertIdle()
     const L = this.d.ledger
     if (phrase.trim() !== CONFIRM_PHRASE) throw new Error(`Type ${CONFIRM_PHRASE} to confirm`)
@@ -293,6 +320,7 @@ export class SeedService {
   pause(): void { if (this.running) this.cancel = true }
 
   async run(): Promise<void> {
+    if (TEST_BUILD) throw new Error('Recette locale : envoi verrouillé')
     const L = this.d.ledger
     if (this.running) throw new Error('Seed already running')
     if (!this.canRun()) throw new Error('Seed is not approved')
@@ -427,6 +455,7 @@ export class SeedService {
 
   rejected(): RejectedOp[] { return this.d.ledger.rejected() }
   async prepareReplica(phrase:string){
+    if (TEST_BUILD) throw new Error("Recette hors ligne : synchronisation verrouillée")
     this.assertIdle()
     if(phrase!=='JOIN')throw new Error('Type JOIN to replace this empty PC’s initial catalogue with server data')
     this.checking=true
@@ -448,18 +477,21 @@ export class SeedService {
     }finally{this.checking=false}
   }
   async drainLiveChanges() {
+    if (TEST_BUILD) throw new Error("Recette hors ligne : synchronisation verrouillée")
     const client=this.getClient()
     if(!client||this.running||this.checking||this.puller?.busy)return {applied:0,duplicates:0,rejected:0,gated:true,retryAt:0}
     if(!this.drainer)this.drainer=new OutboxDrainer(this.d.liveDb(),client)
     return this.drainer.once()
   }
   async pullLiveChanges() {
+    if (TEST_BUILD) throw new Error("Recette hors ligne : synchronisation verrouillée")
     const client=this.getClient()
     if(!client||this.running||this.checking||this.drainer?.busy||captureState(this.d.liveDb(),'apply_mute')===null)return {applied:0,rejected:0,skipped:0,hasMore:false,gated:true}
     if(!this.puller)this.puller=new PullClient(this.d.liveDb(),client)
     return this.puller.once()
   }
   async bootstrapReplica() {
+    if (TEST_BUILD) throw new Error("Recette hors ligne : synchronisation verrouillée")
     this.assertIdle()
     this.checking=true
     try {

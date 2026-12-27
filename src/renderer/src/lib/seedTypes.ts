@@ -80,6 +80,8 @@ export interface SeedApi {
   sync2Retry: () => Promise<SeedResult<void>>
   sync2Export: () => Promise<SeedResult<string | null>>
   seedStatus: (force?: boolean) => Promise<SeedResult<SeedPanelStatus>>
+  seedPendingDevices: () => Promise<SeedResult<{requests:Array<{device_id:string; username:string; name:string; platform:string}>}>>
+  seedApproveDevice: (id:string, code:string) => Promise<SeedResult<{ok:boolean}>>
   seedRegister: (baseUrl: string, username: string, password: string, name: string) => Promise<SeedResult<void>>
   seedBackupAndCheck: () => Promise<SeedResult<SeedReportView>>
   seedRecheck: () => Promise<SeedResult<SeedReportView>>

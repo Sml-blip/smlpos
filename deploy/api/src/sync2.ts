@@ -34,9 +34,9 @@ async function publish(client:PoolClient,table:string,id:string,payload:Record<s
  return version
 }
 const business=(payload:Record<string,unknown>)=>Object.fromEntries(Object.entries(payload).filter(([key])=>!['updated_at','device_id','deleted_at'].includes(key)))
-export function registerSync2Routes(app:App,pool:Pool,enabled:boolean){
+export function registerSync2Routes(app:App,pool:Pool,enabled:boolean,seedEnabled:boolean,pushEnabled:boolean,isPc3:(identity:Identity)=>boolean){
  app.use('/sync2/*',async(c,next)=>{if(!enabled)throw new ApiError(503,'SYNC2_DISABLED','Synchronisation VPS en préparation');await next()})
- app.get('/sync2/contract',c=>c.json({schemaVersion:2,tables:contract,seedActivationSupported:true}))
+ app.get('/sync2/contract',c=>c.json({schemaVersion:2,tables:contract,seedActivationSupported:seedEnabled && isPc3(c.get('identity'))}))
  app.get('/sync2/verification',async c=>{
   const client=await pool.connect()
   try{
@@ -58,7 +58,11 @@ export function registerSync2Routes(app:App,pool:Pool,enabled:boolean){
    return c.json({serverSeq,tables})
   }catch(error){await client.query('ROLLBACK');throw error}finally{client.release()}
  })
- app.use('/sync2/seed/*',async(c,next)=>{if(c.get('identity').role!=='admin')throw new ApiError(403,'ROLE_FORBIDDEN','Administrateur requis');await next()})
+ app.use('/sync2/seed/*',async(c,next)=>{
+  if(!seedEnabled)throw new ApiError(503,'SEED_LOCKED','Import verrouillé')
+  if(!isPc3(c.get('identity')))throw new ApiError(403,'PC3_REQUIRED','Poste principal requis')
+  await next()
+ })
  app.post('/sync2/seed/validate',async c=>{
   const input=z.object({table:z.string(),rows:z.array(jsonRow).max(500)}).strict().parse(await c.req.json())
   const blocking:Array<{id:string;reason:string}>=[]
@@ -135,6 +139,7 @@ export function registerSync2Routes(app:App,pool:Pool,enabled:boolean){
   }))
  })
  app.post('/sync2/push',async c=>{
+  if(!pushEnabled)throw new ApiError(503,'PUSH_LOCKED','Envoi verrouillé')
   const input=z.object({ops:z.array(pushOp).min(1).max(500)}).strict().parse(await c.req.json());const identity=c.get('identity');const results=[]
   for(const op of input.ops){
    results.push(await tx(pool,async client=>{

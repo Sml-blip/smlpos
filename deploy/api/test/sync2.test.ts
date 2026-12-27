@@ -1,3 +1,4 @@
+import { digest as fingerprint } from '../src/domain.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { generateKeyPairSync } from 'node:crypto'
@@ -17,10 +18,52 @@ test('TEXT-ID seed, 20 post-snapshot sales, replay and two-device offline stock'
   const user=newId(),password='synthetic-sync2-password'
   await pool.query('INSERT INTO app_users(id,username,password_hash,role) VALUES($1,$2,$3,$4)',[user,'sync2-fixture',await hash(password),'admin'])
   const privateKey=generateKeyPairSync('rsa',{modulusLength:2048}).privateKey.export({type:'pkcs8',format:'pem'}).toString()
-  const app=createApp(pool,{privateKey,keyId:'fixture',issuer:'https://fixture.invalid',minimumVersion:'1.10.0',liveWrites:false,sync2Enabled:true,syncUrl:'https://fixture.invalid'})
-  const request=(path:string,body?:unknown,token?:string)=>app.request(path,{method:body===undefined?'GET':'POST',headers:{'X-Client-Version':'1.10.0','Content-Type':'application/json',...(token?{Authorization:`Bearer ${token}`}:{})},body:body===undefined?undefined:JSON.stringify(body)})
-  const login=async()=>{const response=await request('/auth/login',{username:'sync2-fixture',password,deviceId:newId(),deviceName:'Synthetic PC',platform:'development'});return (await response.json()).accessToken as string}
-  const first=await login(),second=await login()
+  const deviceId=newId()
+  const config={pc3Id:deviceId,pc3Hash:fingerprint(deviceId.replaceAll("-","").repeat(2)),privateKey,keyId:'fixture',issuer:'https://fixture.invalid',minimumVersion:'1.10.0',liveWrites:false,sync2Enabled:true,syncUrl:'https://fixture.invalid'}
+  let app=createApp(pool,{...config,stagingOnly:true,seedStaging:true,sync2Push:true})
+  const request=(path:string,body?:unknown,token?:string)=>app.request(path,{method:body===undefined?'GET':'POST',headers:{host:'127.0.0.1:23001','X-Client-Version':'1.10.0','Content-Type':'application/json',...(token?{Authorization:`Bearer ${token}`}:{})},body:body===undefined?undefined:JSON.stringify(body)})
+  const login=(id:string)=>request('/auth/login',{username:'sync2-fixture',password,deviceId:id,deviceSecret:id.replaceAll('-','').repeat(2),deviceName:'Synthetic PC',platform:'windows'})
+  const first=(await (await login(deviceId)).json()).accessToken
+  const replica=newId()
+  assert.equal((await login(replica)).status,403)
+  assert.equal((await request('/devices/'+replica+'/approve',{code:fingerprint(replica.replaceAll('-','').repeat(2)).slice(0,16)},first)).status,200)
+  const second=(await (await login(replica)).json()).accessToken
+  const lab=app
+  await t.test('sync2 read access cannot unlock seed, activation or push',async()=>{
+   for(const flags of [{},{liveWrites:true},{seedStaging:true,sync2Push:true},{stagingOnly:true}]){
+    app=createApp(pool,{...config,...flags})
+    const health=await (await request('/health')).json()
+    assert.equal(health.seedStagingEnabled,false)
+    assert.equal(health.sync2PushEnabled,false)
+    const contractResponse=await request('/sync2/contract',undefined,first)
+    assert.equal(contractResponse.status,200)
+    assert.equal((await contractResponse.json()).seedActivationSupported,false)
+    for(const part of ['validate','start','batch','verify','activate']){
+     const denied=await request('/sync2/seed/'+part,{},first)
+     assert.equal(denied.status,503)
+     assert.equal((await denied.json()).code,'SEED_LOCKED')
+    }
+    assert.equal((await request('/seed/jobs',{},first)).status,503)
+    assert.equal((await request('/sync2/push',{},first)).status,503)
+   }
+   assert.equal((await pool.query('SELECT count(*) n FROM sync2_seeds')).rows[0].n,'0')
+   assert.equal((await pool.query('SELECT count(*) n FROM sync2_operations')).rows[0].n,'0')
+  })
+  await t.test('approved secondary admin cannot seed, even with staging explicitly enabled',async()=>{
+   app=lab
+   assert.equal((await (await request('/sync2/contract',undefined,second)).json()).seedActivationSupported,false)
+   for(const part of ['validate','start','batch','verify','activate']){
+    assert.equal((await request('/sync2/seed/'+part,{},second)).status,403)
+   }
+   assert.equal((await request('/seed/jobs',{},second)).status,403)
+   app=createApp(pool,{...config,stagingOnly:true,seedStaging:true})
+   assert.equal((await request('/sync2/push',{},first)).status,503)
+   assert.equal((await request('/sync/upload',{},first)).status,503)
+   app=createApp(pool,{...config,stagingOnly:true,sync2Push:true})
+   assert.equal((await request('/sync2/seed/activate',{},first)).status,503)
+   assert.equal((await request('/seed/jobs',{},first)).status,503)
+   app=lab
+  })
   const rows:Record<string,Array<Record<string,unknown>>>={operateurs:[{id:'op-hamdi',nom:'Fixture',identifiant:'fixture'}],produits:[{id:'legacy-product',nom:'Product',reference:'LEGACY',prix_vente:12345,stock_actuel:100}],clients:[{id:'client-1',nom:'Customer',solde_credit:100000,solde_fidelite:500}],ventes:[{id:'legacy-sale',numero:'VTE-OLD-001',total_ttc:12345}],stock_movements:[{id:'opening:legacy-product',produit_id:'legacy-product',delta:100,reason:'OPENING_BALANCE',ref_id:'legacy-product'}]}
   const expected=Object.fromEntries(Object.keys(contract).map(table=>[table,emptyStats(table)]))
   for(const [table,batch] of Object.entries(rows))for(const row of batch)addStats(expected[table],String(row.id),row)

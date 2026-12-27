@@ -1,3 +1,4 @@
+import { digest as fingerprint } from '../src/domain.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { generateKeyPairSync } from 'node:crypto'
@@ -34,11 +35,11 @@ test('seed staging: resumable, isolated, verified and never published',{skip:!pr
   const user=newId();const password='synthetic-seed-test-only'
   await pool.query('INSERT INTO app_users(id,username,password_hash,role) VALUES($1,$2,$3,$4)',[user,'seed-fixture',await hash(password),'admin'])
   const key=generateKeyPairSync('rsa',{modulusLength:2048}).privateKey.export({type:'pkcs8',format:'pem'}).toString()
-  const config={privateKey:key,issuer:'https://seed.invalid',keyId:'fixture',minimumVersion:'1.10.0',liveWrites:false,seedStaging:true,syncUrl:'https://sync.invalid'}
-  let app=createApp(pool,config)
   const deviceId=newId()
-  const request=(path:string,body?:unknown,token?:string)=>app.request(path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-Client-Version':'1.10.0',...(token?{Authorization:`Bearer ${token}`}:{})},body:body===undefined?undefined:JSON.stringify(body)})
-  const login=await request('/auth/login',{username:'seed-fixture',password,deviceId,deviceName:'Synthetic source PC',platform:'development'})
+  const config={pc3Id:deviceId,pc3Hash:fingerprint(deviceId.replaceAll("-","").repeat(2)),privateKey:key,issuer:'https://seed.invalid',keyId:'fixture',minimumVersion:'1.10.0',liveWrites:false,seedStaging:true,stagingOnly:true,syncUrl:'https://sync.invalid'}
+  let app=createApp(pool,config)
+  const request=(path:string,body?:unknown,token?:string)=>app.request(path,{method:body===undefined?'GET':'POST',headers:{host:'127.0.0.1:23001','Content-Type':'application/json','X-Client-Version':'1.10.0',...(token?{Authorization:`Bearer ${token}`}:{})},body:body===undefined?undefined:JSON.stringify(body)})
+  const login=await request('/auth/login',{username:'seed-fixture',password,deviceId,deviceSecret:deviceId.replaceAll('-','').repeat(2),deviceName:'Synthetic source PC',platform:'windows'})
   const auth=(await login.json()).accessToken
   const create=(manifest:SeedManifest)=>request('/seed/jobs',manifest,auth)
   const upload=(manifest:SeedManifest,index:number,rows:SeedRow[])=>request(`/seed/jobs/${manifest.jobId}/chunks/${index}`,rows,auth)
@@ -50,7 +51,7 @@ test('seed staging: resumable, isolated, verified and never published',{skip:!pr
   await t.test('authenticated admin and an explicit staging gate are required',async()=>{
    assert.equal((await request('/seed/contract')).status,401)
    const locked=createApp(pool,{...config,seedStaging:false})
-   assert.equal((await locked.request('/seed/jobs',{method:'POST',headers:{Authorization:`Bearer ${auth}`,'X-Client-Version':'1.10.0','Content-Type':'application/json'},body:JSON.stringify(manifest)})).status,503)
+   assert.equal((await locked.request('/seed/jobs',{method:'POST',headers:{host:'127.0.0.1:23001',Authorization:`Bearer ${auth}`,'X-Client-Version':'1.10.0','Content-Type':'application/json'},body:JSON.stringify(manifest)})).status,503)
    await pool.query("UPDATE app_users SET role='cashier' WHERE id=$1",[user])
    assert.equal((await create(manifest)).status,403)
    await pool.query("UPDATE app_users SET role='admin' WHERE id=$1",[user])

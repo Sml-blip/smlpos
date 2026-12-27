@@ -103,6 +103,14 @@ def main():
             if path.is_symlink() or not path.resolve().is_relative_to(BASE):
                 raise SystemExit('Unsafe extracted path')
             os.chown(path, owner.st_uid, owner.st_gid)
+    # Only the non-secret initialization script is bind-mounted into Postgres.
+    init = BASE/'postgres'/'init-staging.sh'
+    if not init.is_file() or init.is_symlink() or init.parent.is_symlink():
+        raise SystemExit('Missing or unsafe staging initializer')
+    init.parent.chmod(0o755)
+    init.chmod(0o644)
+    if (init.parent.stat().st_mode & 0o7777, init.stat().st_mode & 0o7777) != (0o755, 0o644):
+        raise SystemExit('Unexpected staging initializer permissions')
     secret_dir = BASE/'secrets'
     secret_dir.mkdir(mode=0o700)
     values = {'MIN_CLIENT_VERSION':'1.9.1038',

@@ -7,7 +7,7 @@ export async function migrate(pool: Pool) {
   try {
     await client.query('BEGIN')
     await client.query("SELECT pg_advisory_xact_lock(7311042)")
-    await client.query(await readFile(new URL('../schema/schema.sql', import.meta.url),'utf8'))
+    await client.query(await readFile(new URL('../schema/schema.sql', import.meta.url),'utf8')); await client.query(await readFile(new URL('../migrations/20261226_device_approval.sql',import.meta.url),'utf8'))
     await client.query(await readFile(new URL('../schema/sync2.sql', import.meta.url),'utf8'))
     await client.query('COMMIT')
   } catch(error) { await client.query('ROLLBACK'); throw error } finally { client.release() }

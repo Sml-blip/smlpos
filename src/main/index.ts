@@ -1,6 +1,7 @@
 import { app, shell, BrowserWindow, ipcMain, Menu, dialog, nativeImage } from 'electron'
 import type { NativeImage } from 'electron'
-import { join, extname, basename } from 'path'
+import { join, extname, basename, resolve } from 'path'
+import { userInfo } from 'node:os'
 import { uuidv7 as randomUUID } from '../shared/uuid'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'fs'
 import { execFile } from 'child_process'
@@ -35,7 +36,29 @@ import { setupSessionCsp } from './sessionCsp'
 import { startBossApiServer, stopBossApiServer } from './bossApiServer'
 
 // ─── Backup ───────────────────────────────────────────────────────────────────
+if (TEST_BUILD) {
+  const profile = userInfo()
+  const roaming = resolve(profile.homedir, 'AppData', 'Roaming')
+  if (process.platform !== 'win32' || profile.username.toLowerCase() !== 'postest' ||
+      resolve(process.env.APPDATA || '.').toLowerCase() !== roaming.toLowerCase() ||
+      basename(profile.homedir).toLowerCase() !== 'postest') {
+    dialog.showErrorBox('SMLPOS Recette', 'Utilisez uniquement le compte Windows postest.')
+    process.exit(1)
+  }
+  app.setName('SMLPOS-Recette-1039')
+}
 bootstrapCanonicalUserDataPath()
+if (TEST_BUILD) {
+  if (resolve(app.getPath('userData')).toLowerCase() !== resolve(userInfo().homedir, 'AppData', 'Roaming', 'SMLPOS-Recette-1039').toLowerCase()) {
+    dialog.showErrorBox('SMLPOS Recette', 'Dossier de test invalide.')
+    process.exit(1)
+  }
+  console.log('[recette] userData=' + app.getPath('userData') + ' uploads=LOCKED updater=DISABLED')
+  app.on('session-created', session => {
+    session.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (_details, callback) => callback({ cancel: true }))
+  })
+  app.setPath('sessionData', app.getPath('userData'))
+}
 
 let mainWindow: BrowserWindow | null = null
 const chooseSaveFile = (options: Electron.SaveDialogOptions) => mainWindow ? dialog.showSaveDialog(mainWindow, options) : dialog.showSaveDialog(options)
@@ -211,7 +234,7 @@ function startAutoBackup() {
 let cachedAppIcon: NativeImage | undefined
 
 if (process.platform === 'win32') {
-  app.setAppUserModelId('com.smlpos.desktop')
+  app.setAppUserModelId(TEST_BUILD ? 'boutique.smlpos.recette1039' : 'com.smlpos.desktop')
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -653,7 +676,7 @@ function createWindow(): void {
 
 app.whenReady().then(() => {
   if (process.platform !== 'win32') {
-    electronApp.setAppUserModelId('com.smlpos.desktop')
+    electronApp.setAppUserModelId(TEST_BUILD ? 'boutique.smlpos.recette1039' : 'com.smlpos.desktop')
   }
 
   const appIcon = getAppIcon()
@@ -697,9 +720,11 @@ app.whenReady().then(() => {
   }
 
   startAutoBackup()
-  startR2BackupScheduler()
-  startSupabaseKeepAlive(legacySyncGate)
-  startBossApiServer()
+  if (!TEST_BUILD) {
+    startR2BackupScheduler()
+    startSupabaseKeepAlive(legacySyncGate)
+    startBossApiServer()
+  }
   setupIpcHandlers()
   registerHetznerSyncIpc()
   createWindow()

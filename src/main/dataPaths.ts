@@ -1,3 +1,4 @@
+import { TEST_BUILD } from './buildFlags'
 import { app } from 'electron'
 import { copyFileSync, existsSync, mkdirSync, readdirSync, statSync } from 'fs'
 import { homedir } from 'os'
@@ -5,13 +6,13 @@ import { join } from 'path'
 import { countProductsInDbFile } from './dbProbe'
 
 /** Single canonical folder — must never change between releases. */
-export const CANONICAL_APP_FOLDER = 'SMLPOS'
+export const CANONICAL_APP_FOLDER = TEST_BUILD ? 'SMLPOS-Recette-1039' : 'SMLPOS'
 
 /**
  * Immutable archive — lives OUTSIDE userData so factory reset / wipe / updates never touch it.
  * %APPDATA%\SMLPOS-Archive\
  */
-export const ARCHIVE_FOLDER = 'SMLPOS-Archive'
+export const ARCHIVE_FOLDER = TEST_BUILD ? 'SMLPOS-Recette-1039-Archive' : 'SMLPOS-Archive'
 
 export function getArchiveDir(): string {
   const dir = join(getRoamingRoot(), ARCHIVE_FOLDER)
@@ -40,6 +41,7 @@ export function bootstrapCanonicalUserDataPath(): void {
 
 /** Every AppData folder that may hold data from older builds or case variants. */
 export function getLegacyUserDataDirs(): string[] {
+  if (TEST_BUILD) return [getCanonicalUserDataPath()]
   const roaming = getRoamingRoot()
   const local = getLocalAppDataRoot()
   const raw = [

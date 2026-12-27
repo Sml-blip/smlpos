@@ -37,9 +37,9 @@ async function ownedJob(client:PoolClient,id:string,identity:Identity,allowCance
 
 /** Stages and verifies a seed, but never writes into the published business tables.
  * Publication/activation is a separate release gate, even after verification. */
-export function registerSeedRoutes(app:Hono<{Variables:Variables}>,pool:Pool,enabled:boolean){
+export function registerSeedRoutes(app:Hono<{Variables:Variables}>,pool:Pool,enabled:boolean,requirePc3:(identity:Identity)=>void){
  app.use('/seed/*',async(c,next)=>{
-  if(c.get('identity').role!=='admin')throw new ApiError(403,'ROLE_FORBIDDEN','Administrateur requis')
+  requirePc3(c.get('identity'))
   if(!enabled)throw new ApiError(503,'SEED_STAGING_DISABLED','Préparation serveur non activée')
   await next()
  })

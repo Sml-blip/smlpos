@@ -79,13 +79,14 @@ export class ServerAdapter {
   }
 
   private async raw(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<Response> {
+    if (TEST_BUILD) throw new Error('Recette hors ligne : réseau verrouillé')
     const ctl = new AbortController()
     const timer = setTimeout(() => ctl.abort(), this.timeoutMs)
     try {
       return await this.f(this.o.baseUrl + path, {
         method, headers: { accept: 'application/json', 'content-type': 'application/json', 'X-Client-Version': this.o.appVersion, ...headers },
         body: body === undefined ? undefined : JSON.stringify(body), signal: ctl.signal,
-        ...(TEST_BUILD ? { redirect: 'error' as const } : {}),
+        redirect: 'error',
       })
     } finally { clearTimeout(timer) }
   }
@@ -151,14 +152,21 @@ export class ServerAdapter {
     return this.request<T>(method, path, body, true)
   }
 
-  async login(username: string, password: string, deviceId: string, deviceName: string, platform: string) {
+  async login(username: string, password: string, deviceId: string, deviceName: string, platform: string, deviceSecret: string) {
     const normalizedPlatform = platform === 'win32' || platform === 'windows' ? 'windows' : platform === 'android' ? 'android' : 'development'
     const data = await this.request<{ accessToken: string; refreshToken: string; expiresIn: number; role: string }>('POST', '/auth/login', {
-      username, password, deviceId, deviceName, platform: normalizedPlatform,
+      username, password, deviceId, deviceSecret, deviceName, platform: normalizedPlatform,
     }, false)
     const session = this.sessionFrom(data)
     this.o.saveSession(session)
     return { device_id: deviceId, session, role: data.role }
+  }
+
+  pendingDevices() {
+    return this.authorized<{requests: Array<{device_id:string; username:string; name:string; platform:string}>}>('GET','/devices/pending')
+  }
+  approveDevice(id:string, code:string) {
+    return this.authorized<{ok:boolean}>('POST','/devices/'+encodeURIComponent(id)+'/approve',{code})
   }
 
   async status(): Promise<ServerStatus> {

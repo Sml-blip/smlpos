@@ -89,9 +89,11 @@ export function validateBaseUrl(raw: string): string {
 export class BackendClient {
   private readonly adapter: ServerAdapter
   constructor(private readonly o: ClientOptions) { this.adapter = new ServerAdapter({ ...o, appVersion: o.appVersion ?? '0.0.0' }) }
-  register(username: string, password: string, deviceId: string, device: { name: string; platform: string }) {
-    return this.adapter.login(username, password, deviceId, device.name, device.platform)
+  register(username: string, password: string, deviceId: string, device: { name: string; platform: string; deviceSecret: string }) {
+    return this.adapter.login(username, password, deviceId, device.name, device.platform, device.deviceSecret)
   }
+  pendingDevices() { return this.adapter.pendingDevices() }
+  approveDevice(id:string, code:string) { return this.adapter.approveDevice(id,code) }
   status() { return this.adapter.status() }
   preflight() { return this.adapter.preflight() }
   sync2Verification() { return this.adapter.sync2Verification() }

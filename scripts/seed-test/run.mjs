@@ -16,6 +16,12 @@ await build({
   alias: { electron: fileURLToPath(new URL('./electron-stub.mjs', import.meta.url)) },
   logLevel: 'error',
 })
+await build({
+  entryPoints: ['src/main/seed/__tests__/locked.test.ts'], bundle:true, platform:'node',
+  format:'cjs', target:'node20', outfile:join(bundleDir,'locked.test.cjs'),
+  define:{__SML_TEST_BUILD__:'true'}, external:['better-sqlite3','typescript'],
+  alias:{electron:fileURLToPath(new URL('./electron-stub.mjs',import.meta.url))},logLevel:'error'
+})
 let status = 1
 try {
   const electronRuntime = join(process.cwd(), 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron')
@@ -25,7 +31,7 @@ try {
     status = 2
   } else {
     const r = spawnSync(runtime,
-      ['--test', '--test-reporter=spec', ...['seed', 'outbox', 'ordering', 'drainer', 'pull', 'monitor'].map(name => join(bundleDir, `${name}.test.cjs`))],
+      ['--test', '--test-reporter=spec', ...['locked', 'seed', 'outbox', 'ordering', 'drainer', 'pull', 'monitor'].map(name => join(bundleDir, `${name}.test.cjs`))],
       { stdio: 'inherit', windowsHide: true, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', NODE_PATH: join(process.cwd(), 'node_modules'),
         APPDATA: join(isolated, 'roaming'), LOCALAPPDATA: join(isolated, 'local'), SMLSEED_TMP: isolated } })
     if (r.error) console.error(r.error.message)

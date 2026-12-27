@@ -34,6 +34,7 @@ function saveSession(value:Session){
  writeFileSync(sessionPath(),safeStorage.encryptString(JSON.stringify(value)),{mode:0o600})
 }
 async function request(path:string,body?:unknown,token?:string){
+ if(TEST_BUILD) throw new Error('Recette locale hors ligne')
  const response=await fetch(`${API}${path}`,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-Client-Version':app.getVersion(),...(token?{Authorization:`Bearer ${token}`}:{})},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(12_000),redirect:'error'})
  const result=await response.json() as Record<string,any>
  if(!response.ok)throw new Error(String(result.message??result.code??`Service indisponible (${response.status})`))

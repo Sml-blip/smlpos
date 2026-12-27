@@ -18,7 +18,8 @@ test('health reports sync2 and seed staging gates explicitly',async()=>{
  assert.equal(disabled.liveWritesEnabled,false)
 
  const staging=await (await health({liveWrites:false,seedStaging:true,sync2Enabled:true})).json() as Record<string,unknown>
- assert.equal(staging.seedStagingEnabled,true)
+ assert.equal(staging.seedStagingEnabled,false)
+ assert.equal(staging.sync2PushEnabled,false)
  assert.equal(staging.sync2Enabled,true)
  assert.equal(staging.liveWritesEnabled,false)
 })

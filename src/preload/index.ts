@@ -44,6 +44,8 @@ const api = {
   sync2Retry: () => ipcRenderer.invoke('sync2:retry'),
   sync2Export: () => ipcRenderer.invoke('sync2:export'),
   seedStatus: (force = false) => ipcRenderer.invoke('seed:status', force),
+  seedPendingDevices: () => ipcRenderer.invoke('seed:pendingDevices'),
+  seedApproveDevice: (id:string, code:string) => ipcRenderer.invoke('seed:approveDevice',id,code),
   seedRegister: (baseUrl: string, username: string, password: string, name: string) => ipcRenderer.invoke('seed:register', baseUrl, username, password, name),
   seedBackupAndCheck: () => ipcRenderer.invoke('seed:backupAndCheck'),
   seedRecheck: () => ipcRenderer.invoke('seed:recheck'),

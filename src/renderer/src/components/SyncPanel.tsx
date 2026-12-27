@@ -30,6 +30,8 @@ export default function SyncPanel({ onClose, mode = 'manage' }: { onClose: () =>
   const firstTouch = mode === 'join'
   const [st, setSt] = useState<SeedPanelStatus | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
+  const [pending, setPending] = useState<Array<{device_id:string; username:string; name:string; platform:string}> | null>(null)
+  const [codes, setCodes] = useState<Record<string,string>>({})
   const [err, setErr] = useState<string | null>(null)
   const [phrase, setPhrase] = useState('')
   const [joinPhrase, setJoinPhrase] = useState('')
@@ -254,6 +256,33 @@ export default function SyncPanel({ onClose, mode = 'manage' }: { onClose: () =>
                       <span className="text-text-muted">{st.baseUrl}</span>
                     </div>
                     <div className="text-text-muted">Poste : <strong>{st.deviceName}</strong></div>
+                    {online && mode === 'manage' && <section className="mt-3 grid gap-2">
+                      <button type="button" disabled={!!busy} className="rounded-lg border p-2" onClick={() => act('pending', async () => {
+                        setCodes({})
+                        const r = await api.seedPendingDevices()
+                        setPending(r.ok ? r.data.requests : null)
+                        return r
+                      })}>PC 3 · Voir les demandes d’inscription</button>
+                      {pending?.length === 0 && <p>Aucune demande en attente.</p>}
+                      {pending?.map(d => <div key={d.device_id} className="grid gap-2 rounded-lg border p-3">
+                        <strong>{d.name} · {d.platform} · {d.username}</strong>
+                        <small>{d.device_id}</small>
+                        <label>Code affiché sur le nouveau poste (15 minutes)
+                          <input className="block border rounded p-2" autoComplete="off" maxLength={16}
+                            value={codes[d.device_id] ?? ''} onChange={e => setCodes({...codes,[d.device_id]:e.target.value.trim().toLowerCase()})} />
+                        </label>
+                        <button type="button" className="rounded-lg bg-teal-700 text-white p-2 disabled:opacity-50"
+                          disabled={!!busy || !/^[a-f0-9]{16}$/.test(codes[d.device_id] ?? '')}
+                          onClick={() => act('approveDevice', async () => {
+                            const r = await api.seedApproveDevice(d.device_id,codes[d.device_id])
+                            if (r.ok) {
+                              setPending(items => items?.filter(row=>row.device_id!==d.device_id) ?? null)
+                              setCodes({})
+                            }
+                            return r
+                          })}>Autoriser cet appareil</button>
+                      </div>)}
+                    </section>}
                     {st.connectionError && <div className="text-warning">{friendlySyncError(st.connectionError)}</div>}
                     {!st.sessionPersisted && <div className="text-warning">Le chiffrement du système n'est pas disponible : la session sera perdue à la fermeture de l'application.</div>}
                   </div>

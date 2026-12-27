@@ -30,7 +30,7 @@ if (baseUrl !== undefined) {
   }
   try {
     const {externalProof}=await import('./external-proof.mjs')
-    await externalProof(baseUrl,credentials.password,1)
+    await externalProof(baseUrl,credentials,1)
     console.log('RESULT external seeds_requested=1 passed=1 failed=0')
   } catch(error) {
     console.error('FAIL external seed=1:',error.message)

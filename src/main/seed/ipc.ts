@@ -1,3 +1,4 @@
+import { TEST_BUILD } from '../buildFlags'
 import { app, BrowserWindow, dialog, ipcMain, safeStorage } from 'electron'
 import { writeFileSync } from 'fs'
 import { join } from 'path'
@@ -31,6 +32,7 @@ function getService(legacyQueue: () => { pending: number; failed: number }): See
   if (service) return service
   const ledger = new SeedLedger(join(app.getPath('userData'), 'seed-state.db'))
   service = new SeedService({
+    fetchImpl: TEST_BUILD ? async () => { throw new Error("Recette hors ligne") } : undefined,
     liveDb: getDb,
     ledger,
     archiveDir: getArchiveDir(),
@@ -58,9 +60,9 @@ export function registerSeedIpc(legacyQueue: () => { pending: number; failed: nu
     void svc().bootstrapReplica().catch(() => { /* pull errors are persisted below */ })
   }))
   ipcMain.handle('sync2:reserveNumber', (_e, table: string, proposed: string) => reserveNumber(getDb(), table, proposed))
-  ipcMain.handle('sync2:legacyBegin', () => legacySyncGate.begin())
+  ipcMain.handle('sync2:legacyBegin', () => TEST_BUILD ? null : legacySyncGate.begin())
   ipcMain.handle('sync2:legacyEnd', (_e, token: string) => legacySyncGate.end(String(token)))
-  startLiveRuntime(getDb, { drain: () => svc().drainLiveChanges(), pull: async () => {
+  if (!TEST_BUILD) startLiveRuntime(getDb, { drain: () => svc().drainLiveChanges(), pull: async () => {
     const result=await svc().pullLiveChanges()
     if(result.applied>0)for(const window of BrowserWindow.getAllWindows())window.webContents.send('sync2:changed',result.applied)
     return result
@@ -75,6 +77,8 @@ export function registerSeedIpc(legacyQueue: () => { pending: number; failed: nu
     return result.filePath
   }))
 
+  ipcMain.handle('seed:pendingDevices', () => wrap(() => svc().pendingDevices()))
+  ipcMain.handle('seed:approveDevice', (_e, id:string, code:string) => wrap(() => svc().approveDevice(id,code)))
   ipcMain.handle('seed:status', (_e, force?: boolean) => wrap(() => svc().status(!!force)))
   ipcMain.handle('seed:register', (_e, baseUrl: string, username: string, password: string, name: string) =>
     wrap(() => svc().registerDevice(String(baseUrl), String(username), String(password), String(name))))

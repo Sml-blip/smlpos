@@ -1,3 +1,4 @@
+import { digest as fingerprint } from '../src/domain.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { generateKeyPairSync } from 'node:crypto'
@@ -18,11 +19,14 @@ test('Postgres/API: auth, replay, rollback, permissions, device limits and revoc
   const user=newId();const password='synthetic-test-password-only'
   await pool.query('INSERT INTO app_users(id,username,password_hash,role) VALUES($1,$2,$3,$4)',[user,'fixture',await hash(password),'admin'])
   const key=generateKeyPairSync('rsa',{modulusLength:2048}).privateKey.export({type:'pkcs8',format:'pem'}).toString()
-  const config={privateKey:key,issuer:'https://fixture.invalid',keyId:'fixture',minimumVersion:'1.10.0',liveWrites:true,syncUrl:'https://sync.fixture.invalid'}
-  const app=createApp(pool,config)
   const deviceId=newId()
+  const config={pc3Id:deviceId,pc3Hash:fingerprint(deviceId.replaceAll("-","").repeat(2)),privateKey:key,issuer:'https://fixture.invalid',keyId:'fixture',minimumVersion:'1.10.0',liveWrites:true,syncUrl:'https://sync.fixture.invalid'}
+  const app=createApp(pool,config)
   const request=(path:string,body?:unknown,token?:string,version='1.10.0')=>app.request(path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-Client-Version':version,...(token?{Authorization:`Bearer ${token}`}:{})},body:body===undefined?undefined:JSON.stringify(body)})
-  const login=async(id:string)=>request('/auth/login',{username:'fixture',password,deviceId:id,deviceName:'Synthetic PC',platform:'development'})
+  const login=async(id:string)=>request('/auth/login',{username:'fixture',password,deviceId:id,deviceSecret:id.replaceAll('-','').repeat(2),deviceName:'Synthetic PC',platform:'windows'})
+  const untrusted=await login(newId())
+  assert.equal(untrusted.status,403)
+  assert.equal((await untrusted.json()).code,'PC3_REQUIRED')
   const session=await (await login(deviceId)).json()
   assert.ok(session.accessToken)
   const auth=session.accessToken
@@ -69,12 +73,44 @@ test('Postgres/API: auth, replay, rollback, permissions, device limits and revoc
    const locked=createApp(pool,{...config,liveWrites:false})
    assert.equal((await locked.request('/sync/upload',{method:'POST',headers:{Authorization:`Bearer ${auth}`,'X-Client-Version':'1.10.0','Content-Type':'application/json'},body:JSON.stringify(batch)})).status,503)
   })
+  await t.test('no first-login takeover, legacy device or expired enrollment',async()=>{
+   const id=newId()
+   const input={username:'fixture',password,deviceId:id,deviceName:'New PC',platform:'windows',deviceSecret:'b'.repeat(64)}
+   const unconfigured=createApp(pool,{...config,pc3Id:undefined,pc3Hash:undefined})
+   const blocked=await unconfigured.request('/auth/login',{method:'POST',headers:{'X-Client-Version':'1.10.0','Content-Type':'application/json'},body:JSON.stringify(input)})
+   assert.equal(blocked.status,503)
+   assert.equal((await request('/auth/login',{...input,deviceSecret:undefined})).status,422)
+   assert.equal((await request('/auth/login',{...input,deviceId})).status,403)
+   assert.equal((await request('/auth/login',input)).status,403)
+   await pool.query("UPDATE device_requests SET requested_at=now()-interval '16 minutes' WHERE device_id=$1",[id])
+   assert.equal((await request('/devices/'+id+'/approve',{code:fingerprint(input.deviceSecret).slice(0,16)},auth)).status,409)
+   assert.equal((await pool.query('SELECT * FROM devices WHERE id=$1',[id])).rowCount,0)
+  })
   await t.test('three-device limit is enforced, revoked device cannot call API or refresh',async()=>{
-   const second=newId();assert.equal((await login(second)).status,200)
-   assert.equal((await login(newId())).status,200)
+   const second=newId(),third=newId()
+   const approve=(id:string,token:string,code=fingerprint(id.replaceAll('-','').repeat(2)).slice(0,16))=>request('/devices/'+id+'/approve',{code},token)
+   assert.equal((await request('/devices/'+deviceId+'/revoke',{},auth)).status,409)
+   const waiting=await login(second)
+   assert.equal(waiting.status,403)
+   assert.equal((await waiting.json()).code,'DEVICE_PENDING')
+   assert.equal((await pool.query('SELECT count(*) n FROM refresh_sessions WHERE device_id=$1',[second])).rows[0].n,'0')
+   assert.equal((await approve(second,auth,'0'.repeat(16))).status,409)
+   assert.equal((await approve(second,auth)).status,200)
+   assert.equal((await approve(second,auth)).status,409)
+   const approved=await (await login(second)).json()
+   assert.ok(approved.accessToken)
+   assert.equal((await request('/auth/login',{username:'fixture',password,deviceId:second,deviceSecret:'a'.repeat(64),deviceName:'Clone',platform:'windows'})).status,403)
+   assert.equal((await login(third)).status,403)
+   assert.equal((await approve(third,approved.accessToken)).status,403)
+   assert.equal((await request('/devices/pending',undefined,approved.accessToken)).status,403)
+   const races=await Promise.all([approve(third,auth),approve(third,auth)])
+   assert.deepEqual(races.map(r=>r.status).sort(),[200,409])
+   assert.equal((await login(third)).status,200)
    assert.equal((await login(newId())).status,409)
    assert.equal((await request(`/devices/${second}/revoke`,{},auth)).status,200)
    assert.equal((await login(second)).status,403)
+   assert.equal((await request('/devices',undefined,approved.accessToken)).status,403)
+   assert.equal((await request('/auth/refresh',{refreshToken:approved.refreshToken})).status,401)
   })
  }finally{
   await pool.end()
