@@ -9,6 +9,7 @@ import { showToast } from '../../lib/toast'
 import { saveBalanceReport } from '../../lib/reportPdf'
 import { useAppStore } from '../../store/appStore'
 import BarcodeLabelPrintDialog from '../../components/BarcodeLabelPrintDialog'
+import TeamAttributionBadge from '../../components/TeamAttributionBadge'
 import FactureAchatPrintModal from './FactureAchatPrintModal'
 import FactureSerialModal from './FactureSerialModal'
 import InvoiceScanModal from './InvoiceScanModal'
@@ -505,7 +506,12 @@ function FacturesTable({ factures, onPayer, onMarquerRecu }: { factures: Facture
             const notReceived = isBL && f.statut_reception !== 'ARRIVE'
             return (
               <tr key={f.id} className={cn('border-b border-border hover:bg-muted transition-colors last:border-0', notReceived && 'bg-blue-50/40')}>
-                <td className="px-4 py-3 font-mono text-xs font-semibold">{f.numero_facture}</td>
+                <td className="px-4 py-3 font-mono text-xs font-semibold">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span>{f.numero_facture}</span>
+                    <TeamAttributionBadge deviceId={(f as unknown as { device_id?: string }).device_id} />
+                  </div>
+                </td>
                 <td className="px-4 py-3 font-medium">{f.fournisseur_nom}</td>
                 <td className="px-4 py-3">
                   {isBL

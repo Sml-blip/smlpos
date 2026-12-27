@@ -168,6 +168,21 @@ export class ServerAdapter {
   approveDevice(id:string, code:string) {
     return this.authorized<{ok:boolean}>('POST','/devices/'+encodeURIComponent(id)+'/approve',{code})
   }
+  revokeDevice(id:string) {
+    return this.authorized<{ok:boolean}>('POST','/devices/'+encodeURIComponent(id)+'/revoke',{})
+  }
+  listUsers() {
+    return this.authorized<{users: Array<{id:string; username:string; displayName:string; role:'admin'|'manager'|'cashier'; permissions:Record<string,boolean>; active:boolean; createdAt:string; updatedAt:string}>}>('GET','/users')
+  }
+  createUser(input:{username:string; displayName:string; password:string; role:'admin'|'manager'|'cashier'; permissions?:Record<string,boolean>}) {
+    return this.authorized<{user:{id:string; username:string; displayName:string; role:'admin'|'manager'|'cashier'; permissions:Record<string,boolean>; active:boolean; createdAt:string; updatedAt:string}}>('POST','/users',input)
+  }
+  updateUser(id:string, input:{displayName?:string; role?:'admin'|'manager'|'cashier'; permissions?:Record<string,boolean>; active?:boolean}) {
+    return this.authorized<{user:{id:string; username:string; displayName:string; role:'admin'|'manager'|'cashier'; permissions:Record<string,boolean>; active:boolean; createdAt:string; updatedAt:string}}>('PATCH','/users/'+encodeURIComponent(id),input)
+  }
+  resetUserPassword(id:string, password:string) {
+    return this.authorized<{ok:boolean}>('POST','/users/'+encodeURIComponent(id)+'/reset-password',{password})
+  }
 
   async status(): Promise<ServerStatus> {
     const [devices, sync] = await Promise.all([
@@ -180,6 +195,8 @@ export class ServerAdapter {
       role: String(device.id ?? '') === devices.currentDeviceId ? 'current' : 'device',
       app_version: String(device.client_version ?? ''), last_seen_at: typeof device.last_seen_at === 'string' ? device.last_seen_at : null,
       online: Boolean(device.online),
+      is_seed_pc: Boolean(device.is_seed_pc),
+      revoked_at: typeof device.revoked_at === 'string' ? device.revoked_at : null,
     }))
     return {
       server_time: new Date().toISOString(), contract_version: 1, devices: mappedDevices,

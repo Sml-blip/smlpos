@@ -30,7 +30,7 @@ try {
     const c = check.rows[0]
     if (c.db !== 'smlpos_staging' || c.owner !== 'pos_api' || Number(c.objects) || Number(c.publications) || Number(c.slots)) throw new Error('Staging database is not empty')
     await client.query('BEGIN')
-    try { await client.query(base); await client.query(await readFile(new URL('../migrations/20261226_device_approval.sql',import.meta.url),'utf8')); await client.query(sync); await client.query('COMMIT') }
+    try { await client.query(base); await client.query(await readFile(new URL('../migrations/20261226_device_approval.sql',import.meta.url),'utf8')); await client.query(await readFile(new URL('../migrations/20261227_team_users.sql',import.meta.url),'utf8')); await client.query(sync); await client.query('COMMIT') }
     catch (error) { await client.query('ROLLBACK'); throw error }
     console.log('Fresh staging baseline created as pos_api; no publication/grant SQL applied.')
     await client.query(migration)

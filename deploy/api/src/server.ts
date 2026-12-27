@@ -15,6 +15,8 @@ const app=createApp(pool,{
  seedStaging:process.env.SEED_STAGING_ENABLED==='true',
  sync2Enabled:process.env.SYNC2_ENABLED==='true',
  sync2Push:process.env.SYNC2_PUSH_ENABLED==='true',
+ allowProdWrites:process.env.SYNC2_ALLOW_PRODUCTION_WRITES==='true',
+ allowProdSeed:process.env.SEED_PRODUCTION_ENABLED==='true',
  stagingOnly:process.env.STAGING_ONLY==='true',
 })
 const server=serve({fetch:app.fetch,port:Number(process.env.PORT??3000),hostname:'0.0.0.0'})

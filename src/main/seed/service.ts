@@ -133,6 +133,41 @@ export class SeedService {
     if (!/^[a-f0-9-]{36}$/i.test(id) || !/^[a-f0-9]{16}$/.test(code)) throw new Error('Code incorrect')
     return this.approvalClient().approveDevice(id,code)
   }
+  revokeDevice(id:string) {
+    if (!/^[a-f0-9-]{36}$/i.test(id)) throw new Error('Identifiant appareil invalide')
+    return this.approvalClient().revokeDevice(id)
+  }
+  listUsers() { return this.approvalClient().listUsers() }
+  createUser(input:{username:string; displayName:string; password:string; role:'admin'|'manager'|'cashier'; permissions?:Record<string,boolean>}) {
+    return this.approvalClient().createUser(input)
+  }
+  updateUser(id:string, input:{displayName?:string; role?:'admin'|'manager'|'cashier'; permissions?:Record<string,boolean>; active?:boolean}) {
+    if (!/^[a-f0-9-]{36}$/i.test(id)) throw new Error('Identifiant utilisateur invalide')
+    return this.approvalClient().updateUser(id, input)
+  }
+  resetUserPassword(id:string, password:string) {
+    if (!/^[a-f0-9-]{36}$/i.test(id)) throw new Error('Identifiant utilisateur invalide')
+    return this.approvalClient().resetUserPassword(id, password)
+  }
+
+  /** Prepares & seals local Seed PC credentials (never returning the raw secret) and outputs the public SHA-256 fingerprint for Hetzner enrollment. */
+  enrollmentIdentity(baseUrlRaw: string): { baseUrl: string; deviceId: string; secretSha256: string } {
+    if (TEST_BUILD) throw new Error('Recette locale : envoi verrouillé')
+    const baseUrl = validateBaseUrl(baseUrlRaw)
+    const deviceId = ensureDeviceId(this.d.liveDb(), this.d.ledger.get('device_id'))
+    const slot = 'device_key_' + createHash('sha256').update(baseUrl + ':' + deviceId).digest('hex')
+    const sealed = this.d.ledger.get(slot)
+    const deviceSecret = sealed ? this.d.secrets.open(sealed) : randomBytes(32).toString('hex')
+    if (!deviceSecret || !/^[a-f0-9]{64}$/.test(deviceSecret)) throw new Error('Identité locale illisible')
+    if (!sealed) {
+      const encrypted = this.d.secrets.seal(deviceSecret)
+      if (!encrypted) throw new Error('Stockage sécurisé Windows requis pour inscrire le Seed PC')
+      this.d.ledger.set(slot, encrypted)
+    }
+    this.d.ledger.set('device_id', deviceId)
+    const secretSha256 = createHash('sha256').update(deviceSecret).digest('hex')
+    return { baseUrl, deviceId: deviceId.toLowerCase(), secretSha256 }
+  }
 
   async registerDevice(baseUrlRaw: string, username: string, password: string, deviceName: string): Promise<void> {
     if (TEST_BUILD) throw new Error('Recette locale : envoi verrouillé')

@@ -3,14 +3,56 @@ import type { Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { SignJWT, jwtVerify } from 'jose'
 import { createPrivateKey, createPublicKey, randomBytes } from 'node:crypto'
-import { verify } from '@node-rs/argon2'
+import { verify, hash } from '@node-rs/argon2'
 import { z } from 'zod'
 import { ApiError, canonical, digest, newId, requireVersion, uploadSchema, uuid7, validateOperation } from './domain.ts'
 import type { Pool } from './db.ts'
 import { registerSeedRoutes } from './seed.ts'
 import { registerSync2Routes } from './sync2.ts'
 
-export type Config = { pc3Id?:string; pc3Hash?:string; privateKey: string; issuer: string; keyId: string; minimumVersion: string; liveWrites: boolean; syncUrl: string; seedStaging?:boolean; sync2Enabled?:boolean; sync2Push?:boolean; stagingOnly?:boolean }
+export type Config = { pc3Id?:string; pc3Hash?:string; privateKey: string; issuer: string; keyId: string; minimumVersion: string; liveWrites: boolean; syncUrl: string; seedStaging?:boolean; sync2Enabled?:boolean; sync2Push?:boolean; allowProdWrites?:boolean; allowProdSeed?:boolean; stagingOnly?:boolean }
+export const PERMISSION_KEYS = ['sell','shifts','refunds','inventory','purchases','treasury','users'] as const
+export type PermissionKey = typeof PERMISSION_KEYS[number]
+export type Permissions = Record<PermissionKey, boolean>
+const DEFAULT_PERMISSIONS: Record<string, Permissions> = {
+  admin:   { sell:true, shifts:true,  refunds:true,  inventory:true,  purchases:true,  treasury:true,  users:true },
+  manager: { sell:true, shifts:true,  refunds:true,  inventory:true,  purchases:true,  treasury:false, users:false },
+  cashier: { sell:true, shifts:false, refunds:false, inventory:false, purchases:false, treasury:false, users:false },
+}
+const permissionsSchema = z.object({
+  sell: z.boolean().optional(),
+  shifts: z.boolean().optional(),
+  refunds: z.boolean().optional(),
+  inventory: z.boolean().optional(),
+  purchases: z.boolean().optional(),
+  treasury: z.boolean().optional(),
+  users: z.boolean().optional(),
+}).strict()
+function effectivePermissions(role: string, raw: unknown): Permissions {
+  const base = { ...(DEFAULT_PERMISSIONS[role] ?? DEFAULT_PERMISSIONS.cashier) }
+  if (raw && typeof raw === 'object') {
+    for (const key of PERMISSION_KEYS) {
+      const value = (raw as Record<string, unknown>)[key]
+      if (typeof value === 'boolean') base[key] = value
+    }
+  }
+  if (role === 'admin') base.users = true
+  return base
+}
+const createUserSchema = z.object({
+  username: z.string().trim().min(2).max(60).regex(/^[a-zA-Z0-9._-]+$/),
+  displayName: z.string().trim().min(1).max(80),
+  password: z.string().min(8).max(256),
+  role: z.enum(['admin','manager','cashier']),
+  permissions: permissionsSchema.optional(),
+}).strict()
+const patchUserSchema = z.object({
+  displayName: z.string().trim().min(1).max(80).optional(),
+  role: z.enum(['admin','manager','cashier']).optional(),
+  permissions: permissionsSchema.optional(),
+  active: z.boolean().optional(),
+}).strict()
+const resetPasswordSchema = z.object({ password: z.string().min(8).max(256) }).strict()
 type Identity = { userId: string; deviceId: string; role: string }
 const loginSchema = z.object({ username: z.string().min(1).max(80), password: z.string().min(1).max(256), deviceId: uuid7.transform(id=>id.toLowerCase()), deviceSecret:z.string().regex(/^[a-f0-9]{64}$/), deviceName: z.string().trim().min(1).max(80), platform: z.enum(['windows','android','development']) }).strict()
 const identifier = (value: string) => `"${value}"` // Only called after registry whitelist validation.
@@ -20,8 +62,9 @@ export function createApp(pool: Pool, config: Config) {
     !!config.pc3Hash && /^[a-f0-9]{64}$/.test(config.pc3Hash)
   // Explicit rehearsal only. Read support must never imply a right to upload.
   const rehearsal = config.stagingOnly===true && configured
-  const seedEnabled = rehearsal && config.seedStaging===true
-  const pushEnabled = rehearsal && config.sync2Enabled===true && config.sync2Push===true
+  const prodWrites = configured && config.allowProdWrites===true
+  const seedEnabled = (rehearsal && config.seedStaging===true) || (prodWrites && config.allowProdSeed===true)
+  const pushEnabled = (rehearsal || prodWrites) && config.sync2Enabled===true && config.sync2Push===true
   const app = new Hono<{ Variables: { identity: Identity } }>()
   const privateKey = createPrivateKey(config.privateKey)
   const publicKey = createPublicKey(privateKey)
@@ -61,7 +104,7 @@ export function createApp(pool: Pool, config: Config) {
     const entry=attempts.get(bucket)??{count:0,until:now+15*60_000}
     if(entry.count>=8) throw new ApiError(429,'RATE_LIMIT','Réessayez plus tard')
     entry.count++; attempts.set(bucket,entry)
-    const user=(await pool.query('SELECT id,password_hash,role FROM app_users WHERE username=$1 AND active=true',[data.username])).rows[0]
+    const user=(await pool.query('SELECT id,password_hash,role,display_name,permissions_json FROM app_users WHERE username=$1 AND active=true',[data.username])).rows[0]
     if(!user || !await verify(user.password_hash,data.password)) throw new ApiError(401,'INVALID_LOGIN','Identifiants incorrects')
     const client=await pool.connect(); let refresh=''
     try {
@@ -107,7 +150,15 @@ export function createApp(pool: Pool, config: Config) {
       await client.query('COMMIT')
     } catch(error) {await client.query('ROLLBACK');throw error} finally{client.release()}
     attempts.delete(bucket)
-    return c.json({accessToken:await accessToken(user.id,data.deviceId,user.role),refreshToken:refresh,expiresIn:600,syncUrl:config.syncUrl,role:user.role})
+    const isSeedPc = configured && data.deviceId===config.pc3Id?.toLowerCase()
+    return c.json({
+      accessToken:await accessToken(user.id,data.deviceId,user.role),
+      refreshToken:refresh,expiresIn:600,syncUrl:config.syncUrl,
+      role:user.role,
+      displayName:user.display_name ?? data.username,
+      permissions:effectivePermissions(user.role,user.permissions_json),
+      isSeedPc,
+    })
   })
   app.post('/auth/refresh',async c=>{
     requireVersion(c.req.header('X-Client-Version')??'',config.minimumVersion)
@@ -116,16 +167,26 @@ export function createApp(pool: Pool, config: Config) {
     const client=await pool.connect();let session;const refresh=randomBytes(48).toString('base64url')
     try{
       await client.query('BEGIN')
-      session=(await client.query(`SELECT s.user_id,s.device_id,u.role FROM refresh_sessions s JOIN app_users u ON u.id=s.user_id JOIN devices d ON d.id=s.device_id WHERE s.token_hash=$1 AND s.expires_at>now() AND u.active=true AND d.revoked_at IS NULL AND d.user_id=s.user_id AND d.approved_by=$2 AND d.approved_at IS NOT NULL AND d.credential_hash IS NOT NULL AND (d.id<>$2 OR d.credential_hash=$3) FOR UPDATE OF s`,[digest(input.refreshToken),config.pc3Id??null,config.pc3Hash??null])).rows[0]
+      session=(await client.query(`SELECT s.user_id,s.device_id,u.role,u.username,u.display_name,u.permissions_json FROM refresh_sessions s JOIN app_users u ON u.id=s.user_id JOIN devices d ON d.id=s.device_id WHERE s.token_hash=$1 AND s.expires_at>now() AND u.active=true AND d.revoked_at IS NULL AND d.user_id=s.user_id AND d.approved_by=$2 AND d.approved_at IS NOT NULL AND d.credential_hash IS NOT NULL AND (d.id<>$2 OR d.credential_hash=$3) FOR UPDATE OF s`,[digest(input.refreshToken),config.pc3Id??null,config.pc3Hash??null])).rows[0]
       if(!session)throw new ApiError(401,'SESSION_EXPIRED','Reconnectez cet appareil')
       await client.query('DELETE FROM refresh_sessions WHERE token_hash=$1',[digest(input.refreshToken)])
       await client.query("INSERT INTO refresh_sessions(token_hash,user_id,device_id,expires_at) VALUES($1,$2,$3,now()+interval '30 days')",[digest(refresh),session.user_id,session.device_id])
       await client.query('COMMIT')
     }catch(error){await client.query('ROLLBACK');throw error}finally{client.release()}
-    return c.json({accessToken:await accessToken(session.user_id,session.device_id,session.role),refreshToken:refresh,expiresIn:600,syncUrl:config.syncUrl,role:session.role})
+    const isSeedPc = configured && String(session.device_id).toLowerCase()===config.pc3Id?.toLowerCase()
+    return c.json({
+      accessToken:await accessToken(session.user_id,session.device_id,session.role),
+      refreshToken:refresh,expiresIn:600,syncUrl:config.syncUrl,
+      role:session.role,
+      displayName:session.display_name ?? session.username,
+      permissions:effectivePermissions(session.role,session.permissions_json),
+      isSeedPc,
+    })
   })
   app.use('/devices/*',async(c,next)=>{await authenticate(c);await next()})
   app.use('/devices',async(c,next)=>{await authenticate(c);await next()})
+  app.use('/users/*',async(c,next)=>{await authenticate(c);await next()})
+  app.use('/users',async(c,next)=>{await authenticate(c);await next()})
   app.use('/sync/*',async(c,next)=>{await authenticate(c);await next()})
   app.use('/seed/*',async(c,next)=>{await authenticate(c);await next()})
   app.use('/sync2/*',async(c,next)=>{await authenticate(c);await next()})
@@ -182,10 +243,92 @@ export function createApp(pool: Pool, config: Config) {
       return c.json({ok:true})
     } catch(error) {await client.query('ROLLBACK');throw error} finally {client.release()}
   })
+  app.get('/users',async c=>{
+    requirePc3(c.get('identity'))
+    const rows=(await pool.query(`SELECT id,username,COALESCE(display_name,username) AS display_name,role,permissions_json,active,created_at,updated_at FROM app_users ORDER BY created_at`)).rows
+    return c.json({
+      users: rows.map(r=>({
+        id:r.id,username:r.username,displayName:r.display_name,role:r.role,
+        permissions:effectivePermissions(r.role,r.permissions_json),
+        active:r.active,createdAt:r.created_at,updatedAt:r.updated_at,
+      })),
+    })
+  })
+  app.post('/users',async c=>{
+    requirePc3(c.get('identity'))
+    const input=createUserSchema.parse(await c.req.json())
+    const id=newId()
+    const perms=effectivePermissions(input.role,input.permissions)
+    const passwordHash=await hash(input.password)
+    const existing=await pool.query('SELECT id FROM app_users WHERE lower(username)=lower($1)',[input.username])
+    if(existing.rowCount)throw new ApiError(409,'USERNAME_TAKEN','Cet identifiant existe déjà')
+    const row=(await pool.query(
+      `INSERT INTO app_users(id,username,display_name,password_hash,role,permissions_json,active,updated_at)
+       VALUES($1,$2,$3,$4,$5,$6::jsonb,true,now())
+       RETURNING id,username,display_name,role,permissions_json,active,created_at,updated_at`,
+      [id,input.username,input.displayName,passwordHash,input.role,JSON.stringify(perms)]
+    )).rows[0]
+    return c.json({
+      user:{
+        id:row.id,username:row.username,displayName:row.display_name,role:row.role,
+        permissions:effectivePermissions(row.role,row.permissions_json),
+        active:row.active,createdAt:row.created_at,updatedAt:row.updated_at,
+      }
+    },201)
+  })
+  app.patch('/users/:id',async c=>{
+    const identity=c.get('identity')
+    requirePc3(identity)
+    const id=uuid7.parse(c.req.param('id')).toLowerCase()
+    const input=patchUserSchema.parse(await c.req.json())
+    const client=await pool.connect()
+    try {
+      await client.query('BEGIN')
+      const current=(await client.query('SELECT * FROM app_users WHERE id=$1 FOR UPDATE',[id])).rows[0]
+      if(!current)throw new ApiError(404,'USER_NOT_FOUND','Utilisateur introuvable')
+      if(id===identity.userId && (input.active===false || (input.role && input.role!=='admin')))
+        throw new ApiError(409,'SEED_ADMIN_PROTECTED','Impossible de désactiver ou rétrograder le compte admin actif du Seed PC')
+      const nextRole=input.role ?? current.role
+      const nextActive=input.active ?? current.active
+      const nextDisplayName=input.displayName ?? current.display_name ?? current.username
+      const nextPerms=effectivePermissions(nextRole,input.permissions ?? current.permissions_json)
+      if((current.role==='admin' && current.active) && (nextRole!=='admin' || !nextActive)){
+        const admins=Number((await client.query("SELECT count(*) n FROM app_users WHERE role='admin' AND active=true AND id<>$1",[id])).rows[0].n)
+        if(admins<1)throw new ApiError(409,'LAST_ADMIN_PROTECTED','Au moins un administrateur actif doit rester')
+      }
+      const row=(await client.query(
+        `UPDATE app_users SET display_name=$2,role=$3,permissions_json=$4::jsonb,active=$5,updated_at=now()
+         WHERE id=$1 RETURNING id,username,display_name,role,permissions_json,active,created_at,updated_at`,
+        [id,nextDisplayName,nextRole,JSON.stringify(nextPerms),nextActive]
+      )).rows[0]
+      if(!nextActive){
+        await client.query('DELETE FROM refresh_sessions WHERE user_id=$1',[id])
+        await client.query('UPDATE devices SET revoked_at=COALESCE(revoked_at,now()) WHERE user_id=$1 AND id<>$2',[id,config.pc3Id??null])
+      }
+      await client.query('COMMIT')
+      return c.json({
+        user:{
+          id:row.id,username:row.username,displayName:row.display_name,role:row.role,
+          permissions:effectivePermissions(row.role,row.permissions_json),
+          active:row.active,createdAt:row.created_at,updatedAt:row.updated_at,
+        }
+      })
+    } catch(error) {await client.query('ROLLBACK');throw error} finally {client.release()}
+  })
+  app.post('/users/:id/reset-password',async c=>{
+    requirePc3(c.get('identity'))
+    const id=uuid7.parse(c.req.param('id')).toLowerCase()
+    const {password}=resetPasswordSchema.parse(await c.req.json())
+    const passwordHash=await hash(password)
+    const updated=await pool.query('UPDATE app_users SET password_hash=$2,updated_at=now() WHERE id=$1',[id,passwordHash])
+    if(!updated.rowCount)throw new ApiError(404,'USER_NOT_FOUND','Utilisateur introuvable')
+    await pool.query('DELETE FROM refresh_sessions WHERE user_id=$1',[id])
+    return c.json({ok:true})
+  })
   app.get('/devices',async c=>{
     const identity=c.get('identity')
-    const rows=(await pool.query(`SELECT id,name,platform,client_version,importer,last_seen_at,revoked_at,(revoked_at IS NULL AND last_seen_at>now()-interval '90 seconds') AS online FROM devices WHERE $1 IN ('admin','manager') OR id=$2 ORDER BY created_at`,[identity.role,identity.deviceId])).rows
-    return c.json({devices:rows,currentDeviceId:identity.deviceId})
+    const rows=(await pool.query(`SELECT id,name,platform,client_version,importer,last_seen_at,revoked_at,(id=$3) AS is_seed_pc,(revoked_at IS NULL AND last_seen_at>now()-interval '90 seconds') AS online FROM devices WHERE $1 IN ('admin','manager') OR id=$2 ORDER BY created_at`,[identity.role,identity.deviceId,config.pc3Id??null])).rows
+    return c.json({devices:rows,currentDeviceId:identity.deviceId,seedPcId:config.pc3Id?.toLowerCase()??null})
   })
   app.post('/devices/heartbeat',async c=>{
     const identity=c.get('identity');await pool.query('UPDATE devices SET last_seen_at=now(),client_version=$2 WHERE id=$1',[identity.deviceId,c.req.header('X-Client-Version')])

@@ -79,6 +79,12 @@ export function registerSeedIpc(legacyQueue: () => { pending: number; failed: nu
 
   ipcMain.handle('seed:pendingDevices', () => wrap(() => svc().pendingDevices()))
   ipcMain.handle('seed:approveDevice', (_e, id:string, code:string) => wrap(() => svc().approveDevice(id,code)))
+  ipcMain.handle('seed:revokeDevice', (_e, id:string) => wrap(() => svc().revokeDevice(String(id))))
+  ipcMain.handle('team:listUsers', () => wrap(() => svc().listUsers()))
+  ipcMain.handle('team:createUser', (_e, input: {username:string; displayName:string; password:string; role:'admin'|'manager'|'cashier'; permissions?:Record<string,boolean>}) => wrap(() => svc().createUser(input)))
+  ipcMain.handle('team:updateUser', (_e, id:string, input: {displayName?:string; role?:'admin'|'manager'|'cashier'; permissions?:Record<string,boolean>; active?:boolean}) => wrap(() => svc().updateUser(String(id), input)))
+  ipcMain.handle('team:resetUserPassword', (_e, id:string, password:string) => wrap(() => svc().resetUserPassword(String(id), String(password))))
+  ipcMain.handle('seed:enrollmentIdentity', (_e, baseUrl: string) => wrap(() => svc().enrollmentIdentity(String(baseUrl))))
   ipcMain.handle('seed:status', (_e, force?: boolean) => wrap(() => svc().status(!!force)))
   ipcMain.handle('seed:register', (_e, baseUrl: string, username: string, password: string, name: string) =>
     wrap(() => svc().registerDevice(String(baseUrl), String(username), String(password), String(name))))

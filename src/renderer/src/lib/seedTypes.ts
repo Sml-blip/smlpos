@@ -35,6 +35,21 @@ export interface SeedServerDevice {
   app_version?: string
   last_seen_at: string | null
   online?: boolean
+  is_seed_pc?: boolean
+  revoked_at?: string | null
+}
+
+export type TeamRole = 'admin' | 'manager' | 'cashier'
+export type TeamPermissionKey = 'sell' | 'shifts' | 'refunds' | 'inventory' | 'purchases' | 'treasury' | 'users'
+export interface TeamUser {
+  id: string
+  username: string
+  displayName: string
+  role: TeamRole
+  permissions: Record<TeamPermissionKey, boolean>
+  active: boolean
+  createdAt: string
+  updatedAt: string
 }
 
 export type SeedStateName =
@@ -82,6 +97,12 @@ export interface SeedApi {
   seedStatus: (force?: boolean) => Promise<SeedResult<SeedPanelStatus>>
   seedPendingDevices: () => Promise<SeedResult<{requests:Array<{device_id:string; username:string; name:string; platform:string}>}>>
   seedApproveDevice: (id:string, code:string) => Promise<SeedResult<{ok:boolean}>>
+  seedRevokeDevice: (id:string) => Promise<SeedResult<{ok:boolean}>>
+  teamListUsers: () => Promise<SeedResult<{users: TeamUser[]}>>
+  teamCreateUser: (input: {username:string; displayName:string; password:string; role:TeamRole; permissions?:Partial<Record<TeamPermissionKey, boolean>>}) => Promise<SeedResult<{user: TeamUser}>>
+  teamUpdateUser: (id:string, input: {displayName?:string; role?:TeamRole; permissions?:Partial<Record<TeamPermissionKey, boolean>>; active?:boolean}) => Promise<SeedResult<{user: TeamUser}>>
+  teamResetUserPassword: (id:string, password:string) => Promise<SeedResult<{ok:boolean}>>
+  seedEnrollmentIdentity: (baseUrl: string) => Promise<SeedResult<{ baseUrl: string; deviceId: string; secretSha256: string }>>
   seedRegister: (baseUrl: string, username: string, password: string, name: string) => Promise<SeedResult<void>>
   seedBackupAndCheck: () => Promise<SeedResult<SeedReportView>>
   seedRecheck: () => Promise<SeedResult<SeedReportView>>

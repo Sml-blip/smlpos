@@ -186,6 +186,10 @@ export function registerSync2Routes(app:App,pool:Pool,enabled:boolean,seedEnable
     const frozen=immutable.has(op.table)||(op.table==='documents'&&['FACTURE','AVOIR'].includes(String(previous?.payload.type_document)))
     if(frozen && previous && (op.op==='DELETE'||canonical(business(previous.payload))!==canonical(business(op.payload))))return reject('IMMUTABLE_ROW','Historique immuable : créez une correction')
     if(op.table==='stock_movements' && op.op==='DELETE')return reject('IMMUTABLE_ROW','Un mouvement de stock ne peut pas être supprimé')
+    if(op.table==='shifts' && op.op!=='DELETE' && !op.payload.ended_at && !previous){
+     const open=(await client.query("SELECT row_id FROM sync2_records WHERE table_name='shifts' AND deleted=false AND row_id<>$1 AND (payload->>'ended_at' IS NULL OR payload->>'ended_at'='') LIMIT 1",[op.rowId])).rows[0]
+     if(open)return reject('SHIFT_ALREADY_OPEN','Une caisse partagée est déjà ouverte — rejoignez la session active')
+    }
     let payload:Record<string,unknown>={...op.payload,device_id:identity.deviceId}
     const fields=counterFields(op.table)
     for(const field of fields){
