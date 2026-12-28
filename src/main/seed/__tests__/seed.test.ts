@@ -299,3 +299,33 @@ test('failed registration on a new server sends no old bearer and preserves the 
   assert.equal(ledger.get('base_url'), 'https://sync.example.com')
   assert.equal(ledger.get('session_sealed'), savedSession)
 })
+import { prepareMigration } from '../prepareMigration'
+import { readFileSync, writeFileSync } from 'node:fs'
+
+test('migration: verify backup and manifest before DDL; stop on backup failure and roll back interrupted DDL', async () => {
+  const db = new Database(join(TMP, 'migration-test.db'))
+  try {
+    db.exec("CREATE TABLE tickets (id INTEGER PRIMARY KEY); INSERT INTO tickets VALUES (27)")
+    const manifest = await prepareMigration(db, join(TMP,'preflight'))
+    assert.ok(manifest)
+    const report = JSON.parse(readFileSync(manifest,'utf8'))
+    assert.equal(report.sha256,createHash('sha256').update(readFileSync(report.path)).digest('hex'))
+    assert.deepEqual(report.tables.tickets,{backup:1,live:1})
+    const restored = new Database(report.path,{readonly:true,fileMustExist:true})
+    try { assert.deepEqual(restored.prepare('SELECT * FROM tickets').all(),[{id:27}]) }
+    finally { restored.close() }
+    const bad = join(TMP,'not-a-directory')
+    writeFileSync(bad,'fixture')
+    const migrate = db.transaction((interrupt:boolean) => {
+      if (!(db.pragma('table_info(tickets)') as {name:string}[]).some(c=>c.name==='prefix'))
+        db.exec('ALTER TABLE tickets ADD COLUMN prefix TEXT')
+      if (interrupt) throw Error('interrupted')
+    })
+    await assert.rejects(async()=>{await prepareMigration(db,bad);migrate(false)})
+    assert.throws(()=>migrate(true),/interrupted/)
+    assert.deepEqual(db.prepare('SELECT * FROM tickets').all(),[{id:27}])
+    migrate(false)
+    migrate(false)
+    assert.deepEqual(db.prepare('SELECT * FROM tickets').all(),[{id:27,prefix:null}])
+  } finally { db.close() }
+})

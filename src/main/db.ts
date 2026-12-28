@@ -71,6 +71,10 @@ export function initDatabase() {
   db.pragma('journal_mode = WAL')
   db.pragma('foreign_keys = ON')
 
+  db.transaction(() => applySchema(db, freshInstall, dbPath)).immediate()
+}
+
+function applySchema(db: Database.Database, freshInstall: boolean, dbPath: string) {
   // Create the first-touch gate atomically with the settings table. If the app
   // closes during its first schema migration, the next launch must still know
   // this is an unverified fresh database.

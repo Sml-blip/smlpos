@@ -8,7 +8,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 
 /** Force SMLPOS icon into the Windows exe when signAndEditExecutable is disabled. */
 export default async function afterPack(context) {
-  if (process.env.SMLPOS_TEST_BUILD === '1') {
+  if (process.env.SMLPOS_TEST_BUILD === '1' || process.env.SMLPOS_TEAM_LOCKED === '1') {
     const updateYml = join(context.appOutDir, 'resources', 'app-update.yml')
     if (existsSync(updateYml)) rmSync(updateYml, { force: true })
     console.log('[after-pack] Removed resources/app-update.yml (test build)')
@@ -16,6 +16,12 @@ export default async function afterPack(context) {
   if (context.electronPlatformName !== 'win32') return
 
   const unpackedRoot = join(context.appOutDir, 'resources', 'app.asar.unpacked')
+  // Builder can omit transitive WASM packages when the dependency tree is hoisted.
+  const core = join(unpackedRoot, 'node_modules', 'tesseract.js-core')
+  if (!existsSync(join(core, 'tesseract-core.wasm.js'))) {
+    const { cpSync } = await import('node:fs')
+    cpSync(join(root, 'node_modules', 'tesseract.js-core'), core, { recursive: true, force: false })
+  }
   const requiredOcrFiles = [
     join(unpackedRoot, 'node_modules', 'tesseract.js', 'src', 'worker-script', 'node', 'index.js'),
     join(unpackedRoot, 'node_modules', 'tesseract.js-core', 'tesseract-core.wasm.js'),

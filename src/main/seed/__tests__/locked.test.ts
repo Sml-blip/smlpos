@@ -4,10 +4,28 @@ import { join } from 'node:path'
 import Database from 'better-sqlite3'
 import { SeedService } from '../service'
 import { SeedLedger } from '../ledger'
-import { TEST_BUILD } from '../../buildFlags'
+import { TEAM_LOCKED, TEST_BUILD } from '../../buildFlags'
 import { CANONICAL_APP_FOLDER, getLegacyUserDataDirs, getCanonicalUserDataPath } from '../../dataPaths'
 
-test('locked RC: fresh start and interrupted upload refuse all transport including loopback', async () => {
+test(TEAM_LOCKED ? 'team RC: block business data before transport and permit invitation claim' : 'locked RC: fresh start and interrupted upload refuse all transport including loopback', async () => {
+  if (TEAM_LOCKED) {
+    assert.equal(CANONICAL_APP_FOLDER,'SMLPOS-Team-RC-1039')
+    assert.deepEqual(getLegacyUserDataDirs(),[getCanonicalUserDataPath()])
+    const { ServerAdapter } = await import('../serverAdapter')
+    let calls = 0
+    const client = new ServerAdapter({
+      baseUrl:'https://api.pos.sml.boutique', appVersion:'1.9.1039',
+      loadSession:()=>null, saveSession:()=>{},
+      fetchImpl:async()=>{ calls++; return Response.json({username:'fixture'}) }
+    })
+    for (const path of ['/sync2/seed/start','/sync2/seed/batch','/sync2/seed/activate','/sync2/push','/upload']) {
+      await assert.rejects(client['raw']('POST',path,{}),/verrouill/)
+    }
+    assert.equal(calls,0)
+    assert.equal((await client.claimInvite('ABC123')).username,'fixture')
+    assert.equal(calls,1)
+    return
+  }
   assert.equal(TEST_BUILD,true)
   assert.equal(CANONICAL_APP_FOLDER,'SMLPOS-Recette-1039')
   assert.deepEqual(getLegacyUserDataDirs(),[getCanonicalUserDataPath()])

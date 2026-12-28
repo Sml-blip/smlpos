@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { TEST_BUILD } from '../buildFlags'
+import { TEST_BUILD, UPLOAD_LOCKED } from '../buildFlags'
 import Database from 'better-sqlite3'
 import { BackendClient, BackendError, validateBaseUrl, type ServerStatus, type Session, type Preflight } from './client'
 import { buildReport, pendingRows, type PendingRow, type SeedReport } from './dryRun'
@@ -334,13 +334,14 @@ export class SeedService {
   // ───────────────────────── step 3: explicit approval ─────────────────────────
 
   canApprove(): boolean {
+    if (UPLOAD_LOCKED) return false
     const r = this.d.ledger.getJson<SeedReport>('report')
     return this.d.ledger.state() === 'checked' && r?.status === 'passed' && !!this.loadSession()
   }
 
   /** The only way into an uploadable state. Nothing uploads before this succeeds. */
   async approve(phrase: string): Promise<void> {
-    if (TEST_BUILD) throw new Error('Recette locale : envoi verrouillé')
+    if (UPLOAD_LOCKED) throw Object.assign(new Error('Envoi verrouillé'), { retryable: false })
     this.assertIdle()
     const L = this.d.ledger
     if (phrase.trim() !== CONFIRM_PHRASE) throw new Error(`Type ${CONFIRM_PHRASE} to confirm`)
@@ -367,6 +368,7 @@ export class SeedService {
   // ───────────────────────── step 4: upload (resumable) ─────────────────────────
 
   canRun(): boolean {
+    if (UPLOAD_LOCKED) return false
     const s = this.d.ledger.state()
     return ['approved', 'paused', 'failed', 'needs_review'].includes(s) && !!this.d.ledger.getJson('approval') && !this.running && !this.checking
   }
@@ -374,7 +376,7 @@ export class SeedService {
   pause(): void { if (this.running) this.cancel = true }
 
   async run(): Promise<void> {
-    if (TEST_BUILD) throw new Error('Recette locale : envoi verrouillé')
+    if (UPLOAD_LOCKED) throw Object.assign(new Error('Envoi verrouillé'), { retryable: false })
     const L = this.d.ledger
     if (this.running) throw new Error('Seed already running')
     if (!this.canRun()) throw new Error('Seed is not approved')
@@ -509,7 +511,7 @@ export class SeedService {
 
   rejected(): RejectedOp[] { return this.d.ledger.rejected() }
   async prepareReplica(phrase:string){
-    if (TEST_BUILD) throw new Error("Recette hors ligne : synchronisation verrouillée")
+    if (UPLOAD_LOCKED) throw new Error("Synchronisation verrouillée")
     this.assertIdle()
     if(phrase!=='JOIN')throw new Error('Type JOIN to replace this empty PC’s initial catalogue with server data')
     this.checking=true
@@ -531,21 +533,21 @@ export class SeedService {
     }finally{this.checking=false}
   }
   async drainLiveChanges() {
-    if (TEST_BUILD) throw new Error("Recette hors ligne : synchronisation verrouillée")
+    if (UPLOAD_LOCKED) throw new Error("Synchronisation verrouillée")
     const client=this.getClient()
     if(!client||this.running||this.checking||this.puller?.busy)return {applied:0,duplicates:0,rejected:0,gated:true,retryAt:0}
     if(!this.drainer)this.drainer=new OutboxDrainer(this.d.liveDb(),client)
     return this.drainer.once()
   }
   async pullLiveChanges() {
-    if (TEST_BUILD) throw new Error("Recette hors ligne : synchronisation verrouillée")
+    if (UPLOAD_LOCKED) throw new Error("Synchronisation verrouillée")
     const client=this.getClient()
     if(!client||this.running||this.checking||this.drainer?.busy||captureState(this.d.liveDb(),'apply_mute')===null)return {applied:0,rejected:0,skipped:0,hasMore:false,gated:true}
     if(!this.puller)this.puller=new PullClient(this.d.liveDb(),client)
     return this.puller.once()
   }
   async bootstrapReplica() {
-    if (TEST_BUILD) throw new Error("Recette hors ligne : synchronisation verrouillée")
+    if (UPLOAD_LOCKED) throw new Error("Synchronisation verrouillée")
     this.assertIdle()
     this.checking=true
     try {

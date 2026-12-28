@@ -262,11 +262,11 @@ export function createApp(pool: Pool, config: Config) {
     const entry=attempts.get(bucket)??{count:0,until:now+15*60_000}
     if(entry.count>=15)throw new ApiError(429,'RATE_LIMIT','Réessayez plus tard')
     entry.count++;attempts.set(bucket,entry)
-    const row=(await pool.query(`SELECT i.code,i.expires_at,u.username,COALESCE(u.display_name,u.username) AS display_name,u.role
-      FROM device_invites i JOIN app_users u ON u.id=i.user_id
-      WHERE i.code=$1 AND i.used_at IS NULL AND i.expires_at>now() AND u.active=true`,[code])).rows[0]
+    const row=(await pool.query(`UPDATE device_invites AS i SET used_at=now()
+      FROM app_users AS u WHERE i.user_id=u.id AND i.code=$1 AND i.used_at IS NULL
+      AND i.expires_at>now() AND u.active=true
+      RETURNING u.username,COALESCE(u.display_name,u.username) AS display_name,u.role`,[code])).rows[0]
     if(!row)throw new ApiError(404,'INVITE_INVALID','Code d’invitation invalide ou expiré')
-    await pool.query('UPDATE device_invites SET used_at=now() WHERE code=$1',[code])
     return c.json({serverUrl:config.issuer,username:row.username,displayName:row.display_name,role:row.role})
   })
   app.post('/devices/:id/approve',async c=>{

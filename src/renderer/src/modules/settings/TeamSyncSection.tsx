@@ -246,18 +246,16 @@ export default function TeamSyncSection() {
                   return
                 }
                 setEnrollInfo({ deviceId: res.data.deviceId, secretSha256: res.data.secretSha256 })
-                const cmd = `bash deploy/patch-hetzner-team-sync.sh --seed-pc-id ${res.data.deviceId} --seed-pc-hash ${res.data.secretSha256} --enable-initial-seed`
-                await navigator.clipboard.writeText(cmd).catch(() => {})
-                showToast('success', 'Commande Hetzner copiée dans le presse-papiers')
+                showToast('success', 'Identité prête. Aucun envoi de données de caisse.')
               }}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-violet-600 text-white font-bold hover:bg-violet-700"
             >
-              <Copy size={12} /> Préparer & copier commande Seed PC (Hetzner)
+              Afficher l’identité du poste principal
             </button>
           </div>
           {enrollInfo && (
             <pre className="p-2.5 rounded-lg bg-slate-900 text-slate-100 font-mono text-[11px] overflow-x-auto select-all">
-{`bash deploy/patch-hetzner-team-sync.sh --seed-pc-id ${enrollInfo.deviceId} --seed-pc-hash ${enrollInfo.secretSha256} --enable-initial-seed`}
+{`Identifiant : ${enrollInfo.deviceId}\nEmpreinte : ${enrollInfo.secretSha256}`}
             </pre>
           )}
         </div>

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import Database from 'better-sqlite3'
 import { convertRow, describeColumns, iterateSeedRows } from './dryRun'
 import { COUNTER_COLUMNS, primaryKeyOf } from './tables'
-import { TEST_BUILD } from '../buildFlags'
+import { TEST_BUILD, TEAM_LOCKED } from '../buildFlags'
 import type {
   BackendError, BatchResult, BootstrapPage, ClientOptions, FinalizeResult, LiveChange, Sync2Verification,
   LiveOp, PullPage, PushResult, Preflight, ServerStatus, Session,
@@ -72,6 +72,7 @@ export class ServerAdapter {
 
   constructor(private readonly o: ClientOptions & { appVersion: string }) {
     if (TEST_BUILD && o.baseUrl !== 'http://127.0.0.1:23001') throw new Error('Test build requires http://127.0.0.1:23001')
+    if (TEAM_LOCKED && o.baseUrl !== 'https://api.pos.sml.boutique') throw new Error('Serveur non autorisé')
     this.f = o.fetchImpl ?? fetch
     this.timeoutMs = o.timeoutMs ?? 30_000
     this.maxAttempts = o.maxAttempts ?? 4
@@ -80,6 +81,15 @@ export class ServerAdapter {
 
   private async raw(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<Response> {
     if (TEST_BUILD) throw new Error('Recette hors ligne : réseau verrouillé')
+    // Do not let a stale ledger or a new endpoint silently open business writes.
+    if (TEAM_LOCKED && !(
+      (method === 'GET' && ['/devices','/devices/pending','/users','/sync/status','/sync2/contract','/sync2/pull?since=0&limit=1'].includes(path)) ||
+      (method === 'POST' && ['/auth/login','/auth/refresh','/invites','/invites/claim','/users'].includes(path)) ||
+      (method === 'POST' && /^\/devices\/[a-f0-9-]{36}\/(approve|deny|revoke)$/.test(path)) ||
+      (method === 'PATCH' && /^\/users\/[a-f0-9-]{36}$/.test(path)) ||
+      (method === 'POST' && /^\/users\/[a-f0-9-]{36}\/reset-password$/.test(path))
+    ))
+      throw Object.assign(new Error('Envoi verrouillé'), { retryable: false })
     const ctl = new AbortController()
     const timer = setTimeout(() => ctl.abort(), this.timeoutMs)
     try {

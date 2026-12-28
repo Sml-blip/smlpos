@@ -3,6 +3,7 @@ import { X, Wifi, WifiOff, Monitor, ShieldCheck, Upload, Pause, Play, AlertTrian
 import type { SeedApi, SeedPanelStatus, SeedRejectedOp, SeedResult } from '../lib/seedTypes'
 import LiveSyncStatus from './LiveSyncStatus'
 import { friendlySyncError } from '../lib/syncErrors'
+declare const __SML_TEAM_LOCKED__: boolean
 declare const __SML_TEST_BUILD__: boolean
 
 const api = window.api as unknown as SeedApi
@@ -160,6 +161,11 @@ export default function SyncPanel({ onClose, mode = 'manage' }: { onClose: () =>
         </div>
 
         <div className="overflow-y-auto px-5 py-4 space-y-5 text-xs">
+          {typeof __SML_TEAM_LOCKED__ !== 'undefined' && __SML_TEAM_LOCKED__ && (
+            <p role="status" className="rounded-lg bg-amber-50 p-3 text-amber-950">
+              Test équipe — dossier séparé. Envoi, import et synchronisation des ventes verrouillés.
+            </p>
+          )}
           {err && !firstTouch && (
             <div className="rounded-lg border border-red-300 bg-red-50 text-red-800 px-3 py-2 flex gap-2">
               <AlertTriangle size={13} className="mt-0.5 flex-shrink-0" /><span>{err}</span>

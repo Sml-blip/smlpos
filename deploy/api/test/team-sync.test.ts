@@ -79,7 +79,10 @@ test('team sync: /users management, permissions, shared shift lock, and explicit
     const invite = await inviteRes.json() as { code: string; username: string; displayName: string }
     assert.match(invite.code, /^[A-Z0-9]{6}$/)
     assert.equal(invite.username, 'amira')
-    const claimRes = await req('/invites/claim', 'POST', { code: invite.code })
+    const claims = await Promise.all(Array.from({length: 6}, () =>
+      req('/invites/claim', 'POST', { code: invite.code })))
+    assert.deepEqual(claims.map(r => r.status).sort(), [200,404,404,404,404,404])
+    const claimRes = claims.find(r => r.status === 200)!
     assert.equal(claimRes.status, 200)
     const claimed = await claimRes.json() as { username: string; displayName: string }
     assert.equal(claimed.username, 'amira')

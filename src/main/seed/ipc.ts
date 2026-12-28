@@ -1,4 +1,4 @@
-import { TEST_BUILD } from '../buildFlags'
+import { TEST_BUILD, UPLOAD_LOCKED } from '../buildFlags'
 import { app, BrowserWindow, dialog, ipcMain, safeStorage } from 'electron'
 import { writeFileSync } from 'fs'
 import { join } from 'path'
@@ -60,9 +60,9 @@ export function registerSeedIpc(legacyQueue: () => { pending: number; failed: nu
     void svc().bootstrapReplica().catch(() => { /* pull errors are persisted below */ })
   }))
   ipcMain.handle('sync2:reserveNumber', (_e, table: string, proposed: string) => reserveNumber(getDb(), table, proposed))
-  ipcMain.handle('sync2:legacyBegin', () => TEST_BUILD ? null : legacySyncGate.begin())
+  ipcMain.handle('sync2:legacyBegin', () => UPLOAD_LOCKED ? null : legacySyncGate.begin())
   ipcMain.handle('sync2:legacyEnd', (_e, token: string) => legacySyncGate.end(String(token)))
-  if (!TEST_BUILD) startLiveRuntime(getDb, { drain: () => svc().drainLiveChanges(), pull: async () => {
+  if (!UPLOAD_LOCKED) startLiveRuntime(getDb, { drain: () => svc().drainLiveChanges(), pull: async () => {
     const result=await svc().pullLiveChanges()
     if(result.applied>0)for(const window of BrowserWindow.getAllWindows())window.webContents.send('sync2:changed',result.applied)
     return result

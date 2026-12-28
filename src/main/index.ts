@@ -7,10 +7,11 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSyn
 import { execFile } from 'child_process'
 import { promisify } from 'util'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
-import { initDatabase, connectDatabase, db, dbFilePath, SCHEMA_VERSION } from './db'
+import { prepareMigration } from './seed/prepareMigration'
+import { closeDatabase, initDatabase, connectDatabase, db, dbFilePath, SCHEMA_VERSION } from './db'
 import { bindRow } from './bindRow'
 import { setupAutoUpdater, registerTestBuildUpdaterHandlers } from './updater'
-import { TEST_BUILD } from './buildFlags'
+import { TEST_BUILD, UPLOAD_LOCKED, TEAM_LOCKED } from './buildFlags'
 import { wipeAllUserData, relaunchFresh, getResetDiagnostics } from './factoryReset'
 import { discoverRecoverableDatabases } from './userDataWipe'
 import { applyRemoteRows, getLocalTableCount, isPullTableAllowed, LOCAL_SETTINGS_KEYS } from './syncPull'
@@ -47,7 +48,9 @@ if (TEST_BUILD) {
   }
   app.setName('SMLPOS-Recette-1039')
 }
+if (TEAM_LOCKED) app.setName('SMLPOS-Team-RC-1039')
 bootstrapCanonicalUserDataPath()
+if (TEAM_LOCKED) app.setPath('sessionData', app.getPath('userData'))
 if (TEST_BUILD) {
   if (resolve(app.getPath('userData')).toLowerCase() !== resolve(userInfo().homedir, 'AppData', 'Roaming', 'SMLPOS-Recette-1039').toLowerCase()) {
     dialog.showErrorBox('SMLPOS Recette', 'Dossier de test invalide.')
@@ -641,7 +644,7 @@ function createWindow(): void {
     show: false,
     autoHideMenuBar: true,
     ...(appIcon ? { icon: appIcon } : {}),
-    title: TEST_BUILD ? 'SMLPOS — TEST BUILD' : 'SMLPOS',
+    title: TEST_BUILD ? 'SMLPOS — TEST BUILD' : UPLOAD_LOCKED ? 'SMLPOS — ENVOIS VERROUILLÉS' : 'SMLPOS',
     titleBarStyle: 'hidden',
     titleBarOverlay: {
       color: '#FFD600',
@@ -674,7 +677,7 @@ function createWindow(): void {
   }
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   if (process.platform !== 'win32') {
     electronApp.setAppUserModelId(TEST_BUILD ? 'boutique.smlpos.recette1039' : 'com.smlpos.desktop')
   }
@@ -701,15 +704,8 @@ app.whenReady().then(() => {
 
   // Initialize database (after pending factory wipe + legacy recovery)
   try {
-    connectDatabase()
-    try {
-      if (existsSync(dbFilePath)) {
-        const r = createProtectedBackup('pre_migration')
-        if (r) console.log('[backup] Pre-migration safety backup:', r.filename)
-      }
-    } catch (e) {
-      console.warn('[backup] Pre-migration backup skipped:', e)
-    }
+    const live = connectDatabase()
+    await prepareMigration(live, join(dbFilePath, '..', 'pre-sync-backups'))
     initDatabase()
     repairStoredMoneyPrecision()
     repairLegacyQuoteInventory()
@@ -717,10 +713,15 @@ app.whenReady().then(() => {
     repairDailyTreasuryTotalsFromReports()
   } catch (err) {
     console.error('DB init error:', err)
+    closeDatabase()
+    dialog.showErrorBox('SMLPOS — démarrage interrompu',
+      'Sauvegarde ou migration impossible. Ne supprimez aucun fichier. Contactez le support.\n' + String(err))
+    app.exit(1)
+    return
   }
 
   startAutoBackup()
-  if (!TEST_BUILD) {
+  if (!UPLOAD_LOCKED) {
     startR2BackupScheduler()
     startSupabaseKeepAlive(legacySyncGate)
     startBossApiServer()
@@ -729,7 +730,7 @@ app.whenReady().then(() => {
   registerHetznerSyncIpc()
   createWindow()
   console.log(`[startup] userData=${app.getPath('userData')} syncBackend=${HETZNER_API}`)
-  if (TEST_BUILD) {
+  if (UPLOAD_LOCKED) {
     console.log('[updater] DISABLED (test build)')
     registerTestBuildUpdaterHandlers()
   } else {

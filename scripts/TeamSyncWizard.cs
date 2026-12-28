@@ -179,8 +179,7 @@ namespace SmlposTeamSyncWizard
             sshHostBox = new TextBox { Width = 170, Text = "2.28.64.69" };
             sshUserBox = new TextBox { Width = 110, Text = "deploy" };
             var sshDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".ssh");
-            var localKey = Path.Combine(baseDir, "pos_codex");
-            var preferredKey = File.Exists(localKey) ? localKey : Path.Combine(sshDir, "pos_codex");
+            var preferredKey = Path.Combine(sshDir, "pos_codex");
             if (!File.Exists(preferredKey)) preferredKey = Path.Combine(sshDir, "smlpos-staging");
             sshKeyBox = new TextBox { Width = 320, Text = File.Exists(preferredKey) ? preferredKey : "" };
             var browseKey = MakeButton("Cle SSH...", false, 95);
@@ -422,19 +421,14 @@ namespace SmlposTeamSyncWizard
                     backupDirBox.Text = destRoot;
                 }
             }
-            var includeKey = false;
-            var keyPath = sshKeyBox.Text.Trim();
-            if (File.Exists(keyPath))
-            {
-                var ans = MessageBox.Show(this,
-                    "Voulez-vous aussi copier votre cle SSH (" + Path.GetFileName(keyPath) + ") dans un sous-dossier prive sur la cle USB pour pouvoir lancer l'etape 4 directement depuis le Seed PC ?\r\n\r\n(Choisissez Non si vous preferez lancer l'etape 4 depuis ce Dev PC.)",
-                    "Copier le kit Seed PC", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
-                includeKey = (ans == DialogResult.Yes);
-            }
             SetBusy(true);
             try
             {
-                var kitDir = Path.Combine(destRoot, "SMLPOS-TeamSync-Kit");
+                var kitDir = Path.Combine(destRoot, "SMLPOS-TeamSync-Kit-" + Guid.NewGuid().ToString("N"));
+                if (new DriveInfo(Path.GetPathRoot(kitDir)).AvailableFreeSpace <
+                    new FileInfo(Application.ExecutablePath).Length + new FileInfo(installerPath).Length +
+                    new FileInfo(tarballPath).Length + 52428800L)
+                    throw new IOException("Espace insuffisant sur la cle.");
                 Directory.CreateDirectory(kitDir);
                 var wizardExe = Application.ExecutablePath;
                 var files = new string[] { wizardExe, installerPath, tarballPath };
@@ -444,17 +438,11 @@ namespace SmlposTeamSyncWizard
                         throw new FileNotFoundException("Fichier manquant : " + srcFile);
                     var dstFile = Path.Combine(kitDir, Path.GetFileName(srcFile));
                     Log("Copie de " + Path.GetFileName(srcFile) + " -> " + kitDir + " ...");
-                    await Task.Run(delegate { File.Copy(srcFile, dstFile, true); });
+                    await Task.Run(delegate { File.Copy(srcFile, dstFile, false); });
                     var h1 = await Task.Run(delegate { return Sha256File(srcFile); });
                     var h2 = await Task.Run(delegate { return Sha256File(dstFile); });
                     if (!string.Equals(h1, h2, StringComparison.OrdinalIgnoreCase))
                         throw new InvalidOperationException("Verification SHA-256 echouee pour " + Path.GetFileName(srcFile));
-                }
-                if (includeKey && File.Exists(keyPath))
-                {
-                    var keyDst = Path.Combine(kitDir, Path.GetFileName(keyPath));
-                    await Task.Run(delegate { File.Copy(keyPath, keyDst, true); });
-                    Log("OK Cle SSH copiee : " + Path.GetFileName(keyPath) + " (supprimez-la de la cle USB apres installation).");
                 }
                 Log("OK Kit Seed PC pret dans : " + kitDir);
                 MessageBox.Show(this, "Kit copie et verifie (SHA-256) dans :\r\n" + kitDir + "\r\n\r\nBranchez la cle sur le Seed PC et ouvrez SMLPOS-TeamSync-Wizard.exe.", "Kit pret", MessageBoxButtons.OK, MessageBoxIcon.Information);

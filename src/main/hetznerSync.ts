@@ -10,7 +10,7 @@ import { getArchiveDir } from './dataPaths'
 import { inspectSeedCopy } from './seedPreflight'
 import { buildSeedBundle } from '../../deploy/api/src/seedConversion'
 import type { LegacySnapshot } from '../../deploy/api/src/seedConversion'
-import { TEST_BUILD } from './buildFlags'
+import { TEST_BUILD, UPLOAD_LOCKED } from './buildFlags'
 
 export const HETZNER_API=TEST_BUILD?'http://127.0.0.1:23001':'https://api.pos.sml.boutique'
 const API=HETZNER_API
@@ -34,7 +34,7 @@ function saveSession(value:Session){
  writeFileSync(sessionPath(),safeStorage.encryptString(JSON.stringify(value)),{mode:0o600})
 }
 async function request(path:string,body?:unknown,token?:string){
- if(TEST_BUILD) throw new Error('Recette locale hors ligne')
+ if(UPLOAD_LOCKED) throw new Error('Ancienne connexion désactivée')
  const response=await fetch(`${API}${path}`,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-Client-Version':app.getVersion(),...(token?{Authorization:`Bearer ${token}`}:{})},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(12_000),redirect:'error'})
  const result=await response.json() as Record<string,any>
  if(!response.ok)throw new Error(String(result.message??result.code??`Service indisponible (${response.status})`))
