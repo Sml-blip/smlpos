@@ -53,6 +53,7 @@ namespace SmlposTeamSyncWizard
         private readonly Label step5Badge;
 
         private readonly Button backupBtn;
+        private readonly Button kitBtn;
         private readonly Button installBtn;
         private readonly Button pasteBtn;
         private readonly Button patchBtn;
@@ -140,7 +141,10 @@ namespace SmlposTeamSyncWizard
             };
             backupBtn = MakeButton("Sauvegarder & verifier", true, 165);
             backupBtn.Click += async delegate { await RunBackupAsync(); };
-            s1.Controls.Add(MakeRow(backupDirBox, browseBackup, backupBtn));
+            kitBtn = MakeButton("Copier kit sur USB", false, 150);
+            kitBtn.Click += async delegate { await CopyKitToUsbAsync(); };
+            s1.Controls.Add(MakeRow(backupDirBox, browseBackup));
+            s1.Controls.Add(MakeRow(backupBtn, kitBtn));
             stepsStack.Controls.Add(s1);
 
             // STEP 2: Install SMLPOS
@@ -175,7 +179,8 @@ namespace SmlposTeamSyncWizard
             sshHostBox = new TextBox { Width = 170, Text = "2.28.64.69" };
             sshUserBox = new TextBox { Width = 110, Text = "deploy" };
             var sshDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".ssh");
-            var preferredKey = Path.Combine(sshDir, "pos_codex");
+            var localKey = Path.Combine(baseDir, "pos_codex");
+            var preferredKey = File.Exists(localKey) ? localKey : Path.Combine(sshDir, "pos_codex");
             if (!File.Exists(preferredKey)) preferredKey = Path.Combine(sshDir, "smlpos-staging");
             sshKeyBox = new TextBox { Width = 320, Text = File.Exists(preferredKey) ? preferredKey : "" };
             var browseKey = MakeButton("Cle SSH...", false, 95);
@@ -318,6 +323,7 @@ namespace SmlposTeamSyncWizard
         {
             if (InvokeRequired) { BeginInvoke(new Action(delegate { SetBusy(busy); })); return; }
             backupBtn.Enabled = !busy;
+            kitBtn.Enabled = !busy;
             installBtn.Enabled = !busy;
             pasteBtn.Enabled = !busy;
             patchBtn.Enabled = !busy;
@@ -402,6 +408,63 @@ namespace SmlposTeamSyncWizard
             var res = MessageBox.Show(this, "SMLPOS est ouvert. Fermez-le pour eviter toute corruption SQLite.\r\nCliquez OK apres fermeture ou Annuler.", "SMLPOS ouvert", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning);
             if (res != DialogResult.OK) return false;
             return Process.GetProcessesByName("SMLPOS").Length == 0;
+        }
+
+        private async Task CopyKitToUsbAsync()
+        {
+            var destRoot = backupDirBox.Text;
+            if (string.IsNullOrWhiteSpace(destRoot))
+            {
+                using (var dlg = new FolderBrowserDialog { Description = "Choisissez la cle USB ou le dossier destination pour le kit Seed PC" })
+                {
+                    if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                    destRoot = dlg.SelectedPath;
+                    backupDirBox.Text = destRoot;
+                }
+            }
+            var includeKey = false;
+            var keyPath = sshKeyBox.Text.Trim();
+            if (File.Exists(keyPath))
+            {
+                var ans = MessageBox.Show(this,
+                    "Voulez-vous aussi copier votre cle SSH (" + Path.GetFileName(keyPath) + ") dans un sous-dossier prive sur la cle USB pour pouvoir lancer l'etape 4 directement depuis le Seed PC ?\r\n\r\n(Choisissez Non si vous preferez lancer l'etape 4 depuis ce Dev PC.)",
+                    "Copier le kit Seed PC", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+                includeKey = (ans == DialogResult.Yes);
+            }
+            SetBusy(true);
+            try
+            {
+                var kitDir = Path.Combine(destRoot, "SMLPOS-TeamSync-Kit");
+                Directory.CreateDirectory(kitDir);
+                var wizardExe = Application.ExecutablePath;
+                var files = new string[] { wizardExe, installerPath, tarballPath };
+                foreach (var srcFile in files)
+                {
+                    if (!File.Exists(srcFile))
+                        throw new FileNotFoundException("Fichier manquant : " + srcFile);
+                    var dstFile = Path.Combine(kitDir, Path.GetFileName(srcFile));
+                    Log("Copie de " + Path.GetFileName(srcFile) + " -> " + kitDir + " ...");
+                    await Task.Run(delegate { File.Copy(srcFile, dstFile, true); });
+                    var h1 = await Task.Run(delegate { return Sha256File(srcFile); });
+                    var h2 = await Task.Run(delegate { return Sha256File(dstFile); });
+                    if (!string.Equals(h1, h2, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidOperationException("Verification SHA-256 echouee pour " + Path.GetFileName(srcFile));
+                }
+                if (includeKey && File.Exists(keyPath))
+                {
+                    var keyDst = Path.Combine(kitDir, Path.GetFileName(keyPath));
+                    await Task.Run(delegate { File.Copy(keyPath, keyDst, true); });
+                    Log("OK Cle SSH copiee : " + Path.GetFileName(keyPath) + " (supprimez-la de la cle USB apres installation).");
+                }
+                Log("OK Kit Seed PC pret dans : " + kitDir);
+                MessageBox.Show(this, "Kit copie et verifie (SHA-256) dans :\r\n" + kitDir + "\r\n\r\nBranchez la cle sur le Seed PC et ouvrez SMLPOS-TeamSync-Wizard.exe.", "Kit pret", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            catch (Exception ex)
+            {
+                Log("ERREUR copie kit : " + ex.Message);
+                MessageBox.Show(this, ex.Message, "Erreur copie kit", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            finally { SetBusy(false); }
         }
 
         private async Task RunBackupAsync()
