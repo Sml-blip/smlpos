@@ -23,6 +23,7 @@ export const seedMock: SeedApi = {
   teamUpdateUser: async () => ({ok:false,error:'Hors ligne'}),
   teamResetUserPassword: async () => ({ok:false,error:'Hors ligne'}),
   teamSetupUserTotp: async () => ({ok:false,error:'Hors ligne'}),
+  teamQueuePrintJob: async () => ({ok:false,error:'Hors ligne'}),
   seedEnrollmentIdentity: async () => ({ok:false,error:'Prévisualisation'}),
   seedStatus: async () => ({ ok: true, data: status }), seedRegister: ok,
   seedBackupAndCheck: async () => ({ ok: false, error: 'Prévisualisation : aucune base réelle.' }),

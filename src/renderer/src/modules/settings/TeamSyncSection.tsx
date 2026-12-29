@@ -23,12 +23,14 @@ const ROLE_LABEL: Record<TeamRole, string> = {
   admin: 'Admin (Seed PC)',
   manager: 'Responsable',
   cashier: 'Caissier',
+  boss: 'Accès Patron (lecture seule)',
 }
 
 const DEFAULT_ROLE_PERMS: Record<TeamRole, Record<TeamPermissionKey, boolean>> = {
-  admin:   { sell: true, shifts: true,  refunds: true,  inventory: true,  purchases: true,  treasury: true,  users: true },
-  manager: { sell: true, shifts: true,  refunds: true,  inventory: true,  purchases: true,  treasury: false, users: false },
-  cashier: { sell: true, shifts: false, refunds: false, inventory: false, purchases: false, treasury: false, users: false },
+  admin:   { sell: true,  shifts: true,  refunds: true,  inventory: true,  purchases: true,  treasury: true,  users: true  },
+  manager: { sell: true,  shifts: true,  refunds: true,  inventory: true,  purchases: true,  treasury: false, users: false },
+  cashier: { sell: true,  shifts: false, refunds: false, inventory: false, purchases: false, treasury: false, users: false },
+  boss:    { sell: false, shifts: false, refunds: false, inventory: false, purchases: false, treasury: false, users: false },
 }
 
 export default function TeamSyncSection() {
@@ -84,10 +86,13 @@ export default function TeamSyncSection() {
     setLoading(true)
     setError(null)
     try {
+      const autoPass = form.password.trim().length >= 8
+        ? form.password.trim()
+        : ('Sml-' + Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6).toUpperCase())
       const res = await api.teamCreateUser({
         displayName: form.displayName.trim(),
         username: form.username.trim(),
-        password: form.password,
+        password: autoPass,
         role: form.role,
         permissions: DEFAULT_ROLE_PERMS[form.role],
       })
@@ -95,10 +100,16 @@ export default function TeamSyncSection() {
         setError(friendlySyncError(res.error))
         return
       }
-      showToast('success', `Utilisateur ${res.data.user.displayName} créé`)
+      showToast('success', `Utilisateur ${res.data.user.displayName} créé — scannez le QR code`)
       setForm({ displayName: '', username: '', password: '', role: 'cashier' })
       setShowCreate(false)
       await refresh()
+      // Auto-setup & show QR code right away so non-technical admin can scan immediately!
+      const totpRes = await api.teamSetupUserTotp(res.data.user.id)
+      if (totpRes.ok) {
+        const qrDataUrl = await QRCode.toDataURL(totpRes.data.otpauthUri, { width: 220, margin: 2 })
+        setTotpModal({ ...totpRes.data, qrDataUrl })
+      }
     } finally {
       setLoading(false)
     }
@@ -466,16 +477,14 @@ export default function TeamSyncSection() {
             />
             <input
               required
-              placeholder="Identifiant (ex. amira)"
+              placeholder="E-mail ou identifiant (ex. hamdi@gmail.com)"
               value={form.username}
               onChange={e => setForm(f => ({ ...f, username: e.target.value }))}
               className="px-2.5 py-1.5 rounded-lg border border-border text-xs bg-white"
             />
             <input
-              required
-              minLength={8}
               type="password"
-              placeholder="Mot de passe (8+ car.)"
+              placeholder="Mot de passe (optionnel — QR auto)"
               value={form.password}
               onChange={e => setForm(f => ({ ...f, password: e.target.value }))}
               className="px-2.5 py-1.5 rounded-lg border border-border text-xs bg-white"
@@ -487,15 +496,16 @@ export default function TeamSyncSection() {
                 className="flex-1 px-2 py-1.5 rounded-lg border border-border text-xs bg-white"
               >
                 <option value="cashier">Caissier</option>
-                <option value="manager">Responsable</option>
+                <option value="manager">Responsable (complet)</option>
+                <option value="boss">Accès Patron (lecture seule)</option>
                 <option value="admin">Admin</option>
               </select>
               <button
                 type="submit"
                 disabled={loading}
-                className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700"
+                className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 whitespace-nowrap"
               >
-                Créer
+                Créer + QR
               </button>
             </div>
           </form>
@@ -529,6 +539,7 @@ export default function TeamSyncSection() {
                     >
                       <option value="cashier">{ROLE_LABEL.cashier}</option>
                       <option value="manager">{ROLE_LABEL.manager}</option>
+                      <option value="boss">{ROLE_LABEL.boss}</option>
                       <option value="admin">{ROLE_LABEL.admin}</option>
                     </select>
                     <button

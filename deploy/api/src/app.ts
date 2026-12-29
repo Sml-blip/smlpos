@@ -16,9 +16,10 @@ export const PERMISSION_KEYS = ['sell','shifts','refunds','inventory','purchases
 export type PermissionKey = typeof PERMISSION_KEYS[number]
 export type Permissions = Record<PermissionKey, boolean>
 const DEFAULT_PERMISSIONS: Record<string, Permissions> = {
-  admin:   { sell:true, shifts:true,  refunds:true,  inventory:true,  purchases:true,  treasury:true,  users:true },
-  manager: { sell:true, shifts:true,  refunds:true,  inventory:true,  purchases:true,  treasury:false, users:false },
-  cashier: { sell:true, shifts:false, refunds:false, inventory:false, purchases:false, treasury:false, users:false },
+  admin:   { sell:true,  shifts:true,  refunds:true,  inventory:true,  purchases:true,  treasury:true,  users:true  },
+  manager: { sell:true,  shifts:true,  refunds:true,  inventory:true,  purchases:true,  treasury:false, users:false },
+  cashier: { sell:true,  shifts:false, refunds:false, inventory:false, purchases:false, treasury:false, users:false },
+  boss:    { sell:false, shifts:false, refunds:false, inventory:false, purchases:false, treasury:false, users:false },
 }
 const permissionsSchema = z.object({
   sell: z.boolean().optional(),
@@ -44,14 +45,23 @@ const createUserSchema = z.object({
   username: z.string().trim().min(2).max(80).regex(/^[a-zA-Z0-9._@+-]+$/),
   displayName: z.string().trim().min(1).max(80),
   password: z.string().min(8).max(256),
-  role: z.enum(['admin','manager','cashier']),
+  role: z.enum(['admin','manager','cashier','boss']),
   permissions: permissionsSchema.optional(),
 }).strict()
 const patchUserSchema = z.object({
   displayName: z.string().trim().min(1).max(80).optional(),
-  role: z.enum(['admin','manager','cashier']).optional(),
+  role: z.enum(['admin','manager','cashier','boss']).optional(),
   permissions: permissionsSchema.optional(),
   active: z.boolean().optional(),
+}).strict()
+const printJobCreateSchema = z.object({
+  kind: z.enum(['thermal','a4']),
+  title: z.string().trim().min(1).max(120),
+  html: z.string().min(1).max(524_288),
+}).strict()
+const printJobAckSchema = z.object({
+  status: z.enum(['printed','failed']),
+  error: z.string().max(400).optional(),
 }).strict()
 const resetPasswordSchema = z.object({ password: z.string().min(8).max(256) }).strict()
 const inviteCreateSchema = z.object({ userId: uuid7.transform(id=>id.toLowerCase()) }).strict()
@@ -272,6 +282,8 @@ export function createApp(pool: Pool, config: Config) {
   app.use('/sync/*',async(c,next)=>{await authenticate(c);await next()})
   app.use('/seed/*',async(c,next)=>{await authenticate(c);await next()})
   app.use('/sync2/*',async(c,next)=>{await authenticate(c);await next()})
+  app.use('/print-jobs',async(c,next)=>{await authenticate(c);await next()})
+  app.use('/print-jobs/*',async(c,next)=>{await authenticate(c);await next()})
   async function authenticate(c: Context<{ Variables: { identity: Identity } }>) {
     requireVersion(c.req.header('X-Client-Version')??'',config.minimumVersion)
     await loadClaimedPc3()
@@ -459,6 +471,35 @@ export function createApp(pool: Pool, config: Config) {
     await pool.query('UPDATE app_users SET totp_secret=$2,totp_enabled=true,totp_last_step=0,updated_at=now() WHERE id=$1',[id,secret])
     const totp = makeTotp(user.username, secret)
     return c.json({ secret, otpauthUri: totp.toString(), username: user.username, displayName: user.display_name, issuer: 'SMLPOS' })
+  })
+  app.post('/print-jobs',async c=>{
+    const identity=c.get('identity')
+    if(identity.role==='boss')throw new ApiError(403,'READ_ONLY_BOSS','Accès Patron en lecture seule')
+    const input=printJobCreateSchema.parse(await c.req.json())
+    const id=newId()
+    await pool.query("DELETE FROM print_jobs WHERE created_at<now()-interval '2 hours'")
+    await pool.query(
+      'INSERT INTO print_jobs(id,device_id,user_id,kind,title,html) VALUES($1,$2,$3,$4,$5,$6)',
+      [id,identity.deviceId,identity.userId,input.kind,input.title,input.html]
+    )
+    return c.json({ok:true,id},201)
+  })
+  app.get('/print-jobs/pending',async c=>{
+    requirePc3(c.get('identity'))
+    const rows=(await pool.query(
+      "SELECT id,kind,title,html,created_at FROM print_jobs WHERE status='pending' AND created_at>now()-interval '10 minutes' ORDER BY created_at ASC LIMIT 10"
+    )).rows
+    return c.json({jobs:rows})
+  })
+  app.post('/print-jobs/:id/ack',async c=>{
+    requirePc3(c.get('identity'))
+    const id=uuid7.parse(c.req.param('id')).toLowerCase()
+    const input=printJobAckSchema.parse(await c.req.json())
+    await pool.query(
+      "UPDATE print_jobs SET status=$2,error=$3,printed_at=now() WHERE id=$1",
+      [id,input.status,input.error??null]
+    )
+    return c.json({ok:true})
   })
   app.get('/devices',async c=>{
     const identity=c.get('identity')

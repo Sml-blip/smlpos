@@ -99,10 +99,13 @@ export class BackendClient {
   claimInvite(code:string) { return this.adapter.claimInvite(code) }
   revokeDevice(id:string) { return this.adapter.revokeDevice(id) }
   listUsers() { return this.adapter.listUsers() }
-  createUser(input:{username:string; displayName:string; password:string; role:'admin'|'manager'|'cashier'; permissions?:Record<string,boolean>}) { return this.adapter.createUser(input) }
-  updateUser(id:string, input:{displayName?:string; role?:'admin'|'manager'|'cashier'; permissions?:Record<string,boolean>; active?:boolean}) { return this.adapter.updateUser(id, input) }
+  createUser(input:{username:string; displayName:string; password:string; role:'admin'|'manager'|'cashier'|'boss'; permissions?:Record<string,boolean>}) { return this.adapter.createUser(input) }
+  updateUser(id:string, input:{displayName?:string; role?:'admin'|'manager'|'cashier'|'boss'; permissions?:Record<string,boolean>; active?:boolean}) { return this.adapter.updateUser(id, input) }
   resetUserPassword(id:string, password:string) { return this.adapter.resetUserPassword(id, password) }
   setupUserTotp(id:string) { return this.adapter.setupUserTotp(id) }
+  queuePrintJob(kind:'thermal'|'a4', title:string, html:string) { return this.adapter.queuePrintJob(kind, title, html) }
+  pendingPrintJobs() { return this.adapter.pendingPrintJobs() }
+  ackPrintJob(id:string, status:'printed'|'failed', error?:string) { return this.adapter.ackPrintJob(id, status, error) }
   status() { return this.adapter.status() }
   preflight() { return this.adapter.preflight() }
   sync2Verification() { return this.adapter.sync2Verification() }

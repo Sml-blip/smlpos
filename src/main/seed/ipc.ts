@@ -10,6 +10,7 @@ import type { SeedReport } from './dryRun'
 import { liveIssues, liveStatus, retryPush } from './monitor'
 import { LegacySyncGate, startLiveRuntime } from './runtime'
 import { reserveNumber } from './numbering'
+import { PrinterService } from '../printer/PrinterService'
 
 type Result<T> = { ok: true; data: T } | { ok: false; error: string }
 
@@ -62,11 +63,37 @@ export function registerSeedIpc(legacyQueue: () => { pending: number; failed: nu
   ipcMain.handle('sync2:reserveNumber', (_e, table: string, proposed: string) => reserveNumber(getDb(), table, proposed))
   ipcMain.handle('sync2:legacyBegin', () => UPLOAD_LOCKED ? null : legacySyncGate.begin())
   ipcMain.handle('sync2:legacyEnd', (_e, token: string) => legacySyncGate.end(String(token)))
-  if (!UPLOAD_LOCKED) startLiveRuntime(getDb, { drain: () => svc().drainLiveChanges(), pull: async () => {
-    const result=await svc().pullLiveChanges()
-    if(result.applied>0)for(const window of BrowserWindow.getAllWindows())window.webContents.send('sync2:changed',result.applied)
-    return result
-  } })
+  if (!UPLOAD_LOCKED) startLiveRuntime(getDb, {
+    drain: () => svc().drainLiveChanges(),
+    pull: async () => {
+      const result=await svc().pullLiveChanges()
+      if(result.applied>0)for(const window of BrowserWindow.getAllWindows())window.webContents.send('sync2:changed',result.applied)
+      return result
+    },
+    pollPrintJobs: async () => {
+      const res = await svc().pendingPrintJobs().catch(() => null)
+      if (!res || !res.jobs.length) return
+      const db = getDb()
+      const getSetting = (k: string) => (db.prepare('SELECT value FROM app_settings WHERE key=?').get(k) as { value?: string } | undefined)?.value?.trim() || ''
+      const thermalPrinter = getSetting('impression_printer_ticket')
+      const a4Printer = getSetting('impression_printer_a4')
+      for (const job of res.jobs) {
+        try {
+          const printerName = job.kind === 'thermal' ? (thermalPrinter || undefined) : (a4Printer || undefined)
+          const pageSize = job.kind === 'thermal' ? { width: 80000, height: 297000 } : 'A4'
+          await PrinterService.printHtmlInHiddenWindow(job.html, {
+            silent: true,
+            printerName,
+            pageSize,
+            printBackground: true,
+          })
+          await svc().ackPrintJob(job.id, 'printed')
+        } catch (err) {
+          await svc().ackPrintJob(job.id, 'failed', err instanceof Error ? err.message : String(err)).catch(() => {})
+        }
+      }
+    },
+  })
   ipcMain.handle('sync2:issues', () => wrap(() => liveIssues(getDb())))
   ipcMain.handle('sync2:retry', () => wrap(() => retryPush(getDb())))
   ipcMain.handle('sync2:export', () => wrap(async () => {
@@ -84,10 +111,11 @@ export function registerSeedIpc(legacyQueue: () => { pending: number; failed: nu
   ipcMain.handle('team:claimInvite', (_e, baseUrl:string, code:string) => wrap(() => svc().claimInvite(String(baseUrl), String(code))))
   ipcMain.handle('seed:revokeDevice', (_e, id:string) => wrap(() => svc().revokeDevice(String(id))))
   ipcMain.handle('team:listUsers', () => wrap(() => svc().listUsers()))
-  ipcMain.handle('team:createUser', (_e, input: {username:string; displayName:string; password:string; role:'admin'|'manager'|'cashier'; permissions?:Record<string,boolean>}) => wrap(() => svc().createUser(input)))
-  ipcMain.handle('team:updateUser', (_e, id:string, input: {displayName?:string; role?:'admin'|'manager'|'cashier'; permissions?:Record<string,boolean>; active?:boolean}) => wrap(() => svc().updateUser(String(id), input)))
+  ipcMain.handle('team:createUser', (_e, input: {username:string; displayName:string; password:string; role:'admin'|'manager'|'cashier'|'boss'; permissions?:Record<string,boolean>}) => wrap(() => svc().createUser(input)))
+  ipcMain.handle('team:updateUser', (_e, id:string, input: {displayName?:string; role?:'admin'|'manager'|'cashier'|'boss'; permissions?:Record<string,boolean>; active?:boolean}) => wrap(() => svc().updateUser(String(id), input)))
   ipcMain.handle('team:resetUserPassword', (_e, id:string, password:string) => wrap(() => svc().resetUserPassword(String(id), String(password))))
   ipcMain.handle('team:setupUserTotp', (_e, id:string) => wrap(() => svc().setupUserTotp(String(id))))
+  ipcMain.handle('team:queuePrintJob', (_e, kind:'thermal'|'a4', title:string, html:string) => wrap(() => svc().queuePrintJob(kind, String(title), String(html))))
   ipcMain.handle('seed:enrollmentIdentity', (_e, baseUrl: string) => wrap(() => svc().enrollmentIdentity(String(baseUrl))))
   ipcMain.handle('seed:status', (_e, force?: boolean) => wrap(() => svc().status(!!force)))
   ipcMain.handle('seed:register', (_e, baseUrl: string, username: string, password: string, name: string) =>

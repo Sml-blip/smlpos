@@ -157,10 +157,10 @@ export class SeedService {
     return this.approvalClient().revokeDevice(id)
   }
   listUsers() { return this.approvalClient().listUsers() }
-  createUser(input:{username:string; displayName:string; password:string; role:'admin'|'manager'|'cashier'; permissions?:Record<string,boolean>}) {
+  createUser(input:{username:string; displayName:string; password:string; role:'admin'|'manager'|'cashier'|'boss'; permissions?:Record<string,boolean>}) {
     return this.approvalClient().createUser(input)
   }
-  updateUser(id:string, input:{displayName?:string; role?:'admin'|'manager'|'cashier'; permissions?:Record<string,boolean>; active?:boolean}) {
+  updateUser(id:string, input:{displayName?:string; role?:'admin'|'manager'|'cashier'|'boss'; permissions?:Record<string,boolean>; active?:boolean}) {
     if (!/^[a-f0-9-]{36}$/i.test(id)) throw new Error('Identifiant utilisateur invalide')
     return this.approvalClient().updateUser(id, input)
   }
@@ -171,6 +171,15 @@ export class SeedService {
   setupUserTotp(id:string) {
     if (!/^[a-f0-9-]{36}$/i.test(id)) throw new Error('Identifiant utilisateur invalide')
     return this.approvalClient().setupUserTotp(id)
+  }
+  queuePrintJob(kind:'thermal'|'a4', title:string, html:string) {
+    return this.approvalClient().queuePrintJob(kind, title, html)
+  }
+  pendingPrintJobs() {
+    return this.approvalClient().pendingPrintJobs()
+  }
+  ackPrintJob(id:string, status:'printed'|'failed', error?:string) {
+    return this.approvalClient().ackPrintJob(id, status, error)
   }
 
   /** Prepares & seals local Seed PC credentials (never returning the raw secret) and outputs the public SHA-256 fingerprint for Hetzner enrollment. */

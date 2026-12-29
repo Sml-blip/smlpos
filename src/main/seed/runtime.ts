@@ -26,7 +26,7 @@ export class LegacySyncGate {
 
 /** Restarts live sync only for a previously verified seed/join. Never runs seed. */
 export function startLiveRuntime(db: () => Database.Database, operations: {
-  drain: () => Promise<unknown>; pull: () => Promise<unknown>
+  drain: () => Promise<unknown>; pull: () => Promise<unknown>; pollPrintJobs?: () => Promise<unknown>
 }, interval = 2_000) {
   let stopped = false, timer: ReturnType<typeof setTimeout> | null = null, nextPull = 0
   const tick = async () => {
@@ -34,7 +34,11 @@ export function startLiveRuntime(db: () => Database.Database, operations: {
       const connection = db()
       if (captureState(connection, 'sync_backend') === 'vps' && canDrainOutbox(connection)) {
         await operations.drain()
-        if (Date.now() >= nextPull) { nextPull = Date.now() + 15_000; await operations.pull() }
+        if (Date.now() >= nextPull) {
+          nextPull = Date.now() + 3_000
+          await operations.pull()
+          if (operations.pollPrintJobs) await operations.pollPrintJobs().catch(() => {})
+        }
       }
     } catch { /* Persisted operation errors are displayed by the monitor. */ }
     finally { if (!stopped) { timer = setTimeout(tick, interval); timer.unref?.() } }

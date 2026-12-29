@@ -191,19 +191,28 @@ export class ServerAdapter {
     return this.authorized<{ok:boolean}>('POST','/devices/'+encodeURIComponent(id)+'/revoke',{})
   }
   listUsers() {
-    return this.authorized<{users: Array<{id:string; username:string; displayName:string; role:'admin'|'manager'|'cashier'; permissions:Record<string,boolean>; active:boolean; createdAt:string; updatedAt:string}>}>('GET','/users')
+    return this.authorized<{users: Array<{id:string; username:string; displayName:string; role:'admin'|'manager'|'cashier'|'boss'; permissions:Record<string,boolean>; active:boolean; createdAt:string; updatedAt:string}>}>('GET','/users')
   }
-  createUser(input:{username:string; displayName:string; password:string; role:'admin'|'manager'|'cashier'; permissions?:Record<string,boolean>}) {
-    return this.authorized<{user:{id:string; username:string; displayName:string; role:'admin'|'manager'|'cashier'; permissions:Record<string,boolean>; active:boolean; createdAt:string; updatedAt:string}}>('POST','/users',input)
+  createUser(input:{username:string; displayName:string; password:string; role:'admin'|'manager'|'cashier'|'boss'; permissions?:Record<string,boolean>}) {
+    return this.authorized<{user:{id:string; username:string; displayName:string; role:'admin'|'manager'|'cashier'|'boss'; permissions:Record<string,boolean>; active:boolean; createdAt:string; updatedAt:string}}>('POST','/users',input)
   }
-  updateUser(id:string, input:{displayName?:string; role?:'admin'|'manager'|'cashier'; permissions?:Record<string,boolean>; active?:boolean}) {
-    return this.authorized<{user:{id:string; username:string; displayName:string; role:'admin'|'manager'|'cashier'; permissions:Record<string,boolean>; active:boolean; createdAt:string; updatedAt:string}}>('PATCH','/users/'+encodeURIComponent(id),input)
+  updateUser(id:string, input:{displayName?:string; role?:'admin'|'manager'|'cashier'|'boss'; permissions?:Record<string,boolean>; active?:boolean}) {
+    return this.authorized<{user:{id:string; username:string; displayName:string; role:'admin'|'manager'|'cashier'|'boss'; permissions:Record<string,boolean>; active:boolean; createdAt:string; updatedAt:string}}>('PATCH','/users/'+encodeURIComponent(id),input)
   }
   resetUserPassword(id:string, password:string) {
     return this.authorized<{ok:boolean}>('POST','/users/'+encodeURIComponent(id)+'/reset-password',{password})
   }
   setupUserTotp(id:string) {
     return this.authorized<{secret:string;otpauthUri:string;username:string;displayName:string;issuer:string}>('POST','/users/'+encodeURIComponent(id)+'/totp/setup',{})
+  }
+  queuePrintJob(kind:'thermal'|'a4', title:string, html:string) {
+    return this.authorized<{ok:boolean;id:string}>('POST','/print-jobs',{kind,title,html})
+  }
+  pendingPrintJobs() {
+    return this.authorized<{jobs:Array<{id:string;kind:'thermal'|'a4';title:string;html:string;created_at:string}>}>('GET','/print-jobs/pending')
+  }
+  ackPrintJob(id:string, status:'printed'|'failed', error?:string) {
+    return this.authorized<{ok:boolean}>('POST','/print-jobs/'+encodeURIComponent(id)+'/ack',{status,...(error?{error}:{})})
   }
 
   async status(): Promise<ServerStatus> {
