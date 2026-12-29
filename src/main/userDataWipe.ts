@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, unlinkSync, w
 import { homedir } from 'os'
 import { join } from 'path'
 import { countProductsInDbFile } from './dbProbe'
+import { TEAM_LOCKED } from './buildFlags'
 import { getCanonicalDbPath, getCanonicalUserDataPath, getLegacyUserDataDirs, getArchiveDir, archiveDbFileCopy, collectBackupDbPaths } from './dataPaths'
 
 export const WIPE_FLAG = '.wipe-requested'
@@ -39,6 +40,7 @@ export function getActiveDbPath(): string {
 
 /** Every SQLite path we have ever used — wipe all to avoid stale catalogs. */
 export function getAllDbCandidatePaths(): string[] {
+  if (TEAM_LOCKED) return [getCanonicalDbPath()]
   const candidates = [
     getActiveDbPath(),
     join(getUserDataDir(), 'smlpos.db'),
@@ -113,6 +115,7 @@ export { countProductsInDbFile } from './dbProbe'
 /** If the active DB is missing/empty, copy the best legacy backup or sibling DB we can find. */
 export function recoverLegacyDatabaseIfNeeded(): { recovered: boolean; from?: string; productCount?: number } {
   const activePath = getActiveDbPath()
+  if (existsSync(activePath)) return { recovered: false }
   const activeCount = countProductsInDbFile(activePath)
   if (activeCount !== null && activeCount > 0) return { recovered: false }
 

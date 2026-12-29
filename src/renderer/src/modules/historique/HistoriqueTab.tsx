@@ -1,3 +1,4 @@
+import { reserveDocumentNumber } from '../../lib/numbering'
 import { useState, useEffect, useCallback, Fragment, type ReactNode } from 'react'
 import { GameInvite, useGame, type GameTransaction } from '../../components/GameMode'
 import type { Vente, LigneVente, Reparation, Document as DocType, Produit } from '../../lib/types'
@@ -17,6 +18,7 @@ import * as XLSX from 'xlsx'
 import DocumentPrintModal from './DocumentPrintModal'
 import { ConvertVenteDocModal, VenteTicketPrintModal } from './VenteHistoriqueActions'
 import SaleExchangeModal, { type ExchangeResult } from './SaleExchangeModal'
+import TeamAttributionBadge from '../../components/TeamAttributionBadge'
 import { ACTIVITY_LABELS, formatActivityDetails } from '../../lib/activityLabels'
 import { printLabelHtml } from '../../lib/nativePrint'
 import { SML_TICKET_LOGO_DATA_URL } from '../../assets/sml-ticket-logo-data'
@@ -291,7 +293,7 @@ export default function HistoriqueTab() {
       })
       if (!result.success) throw new Error(result.error || 'Échange impossible')
     }, { successMessage: 'Échange enregistré et inventaire mis à jour', feedback: 'success' })
-    if (!succeeded || !result) throw new Error(result?.error || 'Échange impossible')
+    if (!succeeded || !result) throw new Error('Échange impossible')
     const completed = result as ExchangeResult
     const documentNumbers = completed.updatedDocuments?.map(document => document.numero).filter(Boolean) ?? []
     if (documentNumbers.length > 0) {
@@ -871,7 +873,12 @@ function VentesTable({
               >
                 <td className={cn('px-4 py-2.5 font-mono text-xs font-semibold text-text-secondary', annulee && 'line-through')}>{v.numero}</td>
                 <td className="px-4 py-2.5 text-xs text-text-secondary">{formatDate(v.created_at)}</td>
-                <td className="px-4 py-2.5 text-xs font-medium">{v.operateur_nom || '—'}</td>
+                <td className="px-4 py-2.5 text-xs font-medium">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span>{v.operateur_nom || '—'}</span>
+                    <TeamAttributionBadge operatorName={v.operateur_nom} deviceId={(v as unknown as { device_id?: string }).device_id} />
+                  </div>
+                </td>
                 <td className="px-4 py-2.5 text-center">
                   <span className={cn('inline-flex rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide', saleType.color)}>
                     {saleType.label}
@@ -1238,7 +1245,10 @@ function ReparationsTable({
                       </div>
                       <div className="rounded-lg bg-white border border-amber-100 p-3">
                         <div className="text-text-muted mb-1">Opérateur</div>
-                        <div className="font-medium">{r.operateur_nom || '—'}</div>
+                        <div className="font-medium flex items-center gap-1.5 flex-wrap">
+                          <span>{r.operateur_nom || '—'}</span>
+                          <TeamAttributionBadge operatorName={r.operateur_nom} deviceId={(r as unknown as { device_id?: string }).device_id} />
+                        </div>
                       </div>
                       <div className="rounded-lg bg-white border border-amber-100 p-3 text-right">
                         <div className={cn('mb-2 flex items-center justify-between rounded-md px-2 py-1.5 font-semibold', payment?.paid ? 'bg-green-50 text-green-700' : 'bg-orange-50 text-orange-700')}>
@@ -1545,7 +1555,7 @@ function NewDocumentModal({
       const lastNum = await api.documentsGetLastNumber(typeDoc) as number
       const prefix = typeDoc === 'FACTURE_VENTE' ? 'FAC' : typeDoc === 'DEVIS' ? 'DEV' : 'BL'
       const date = now.slice(0, 10).replace(/-/g, '')
-      const numero = `${prefix}-${date}-${String((lastNum ?? 0) + 1).padStart(3, '0')}`
+      const numero = await reserveDocumentNumber('documents', `${prefix}-${date}-${String((lastNum ?? 0) + 1).padStart(3, '0')}`)
 
       const lignesData = filled.map(l => {
         const ttc = l.quantite * l.prix_unitaire * (1 - l.remise_pct / 100)

@@ -1,0 +1,14 @@
+
+sync-staging.sml.boutique {
+    @allowed {
+        remote_ip 192.0.2.1/32
+        path /health /auth/login /auth/refresh /devices /devices/heartbeat /devices/*/revoke /sync2/*
+    }
+    handle @allowed {
+        reverse_proxy smlpos-lab-only:3000 {
+            header_up Host localhost:3000
+            header_up X-Real-IP {remote_host}
+        }
+    }
+    respond 403
+}

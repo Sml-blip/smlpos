@@ -4,9 +4,10 @@ import {
   Settings, FileText, ShieldCheck, Printer, Save, RefreshCw,
   Check, Info, Eye, EyeOff, Layout, Upload, X,
   HardDrive, FolderOpen, CloudUpload, Database, RotateCcw,
-  Copy, CheckCircle, AlertTriangle, Clock
+  Copy, CheckCircle, AlertTriangle, Clock, Users
 } from 'lucide-react'
 import InvoiceTemplateEditor from './InvoiceTemplateEditor'
+import TeamSyncSection from './TeamSyncSection'
 import { printTestPage, printLabelTestPage } from '../../components/PrintDialog'
 import LabelVisualEditor from '../../components/LabelVisualEditor'
 import { labelConfigFromSettings, scheduleSaveLabelPrintConfig, mergeLabelConfig, settingsFromLabelConfig } from '../../lib/labelSettings'
@@ -20,11 +21,12 @@ import { showToast } from '../../lib/toast'
 import { GameSettings } from '../../components/GameMode'
 const api = window.api
 
-type TabId = 'facture' | 'pos' | 'securite' | 'impression' | 'sauvegarde'
+type TabId = 'facture' | 'pos' | 'equipe' | 'securite' | 'impression' | 'sauvegarde'
 
 const SECTIONS: { id: TabId; label: string; icon: React.ReactNode }[] = [
   { id: 'facture',     label: 'Factures',         icon: <FileText size={14} /> },
   { id: 'pos',         label: 'Point de vente',   icon: <Settings size={14} /> },
+  { id: 'equipe',      label: 'Équipe & Sync',    icon: <Users size={14} /> },
   { id: 'impression',  label: 'Impression',       icon: <Printer size={14} /> },
   { id: 'securite',    label: 'Sécurité',         icon: <ShieldCheck size={14} /> },
   { id: 'sauvegarde',  label: 'Sauvegarde',       icon: <HardDrive size={14} /> },
@@ -188,6 +190,7 @@ export default function SettingsTab({ onCheckForUpdates, updateChecking }: { onC
         <div className="flex-1 overflow-y-auto p-6">
           {activeSection === 'facture'     && <FactureSection values={values} set={set} toggle={toggle} />}
           {activeSection === 'pos'         && <POSSection values={values} set={set} toggle={toggle} />}
+          {activeSection === 'equipe'      && <TeamSyncSection />}
           {activeSection === 'impression'  && <ImpressionSection values={values} set={set} toggle={toggle} />}
           {activeSection === 'securite'    && (
             <SecuriteSection

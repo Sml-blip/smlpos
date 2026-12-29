@@ -24,6 +24,8 @@ function loadEnvFile(name: string): Record<string, string> {
 const env = { ...loadEnvFile('.env'), ...loadEnvFile('.env.local'), ...process.env }
 const supabaseUrl = env.VITE_SUPABASE_URL ?? ''
 const supabaseAnonKey = env.VITE_SUPABASE_ANON_KEY ?? ''
+const teamLocked = env.SMLPOS_TEAM_LOCKED === '1'
+const testBuild = env.SMLPOS_TEST_BUILD === '1'
 
 export default defineConfig({
   main: {
@@ -31,6 +33,8 @@ export default defineConfig({
     define: {
       __SML_SUPABASE_URL__: JSON.stringify(supabaseUrl),
       __SML_SUPABASE_ANON_KEY__: JSON.stringify(supabaseAnonKey),
+      __SML_TEAM_LOCKED__: JSON.stringify(teamLocked),
+      __SML_TEST_BUILD__: JSON.stringify(testBuild),
     },
     build: {
       rollupOptions: {
@@ -42,6 +46,7 @@ export default defineConfig({
     plugins: [externalizeDepsPlugin()]
   },
   renderer: {
+    define: { __SML_TEAM_LOCKED__: JSON.stringify(teamLocked), __SML_TEST_BUILD__: JSON.stringify(testBuild) },
     resolve: {
       alias: {
         '@renderer': resolve('src/renderer/src'),

@@ -28,6 +28,7 @@ export function connectDatabase(): Database.Database {
   const dbDir = join(dbFilePath, '..')
   if (!existsSync(dbDir)) mkdirSync(dbDir, { recursive: true })
   dbInstance = new Database(dbFilePath)
+  dbInstance.pragma('recursive_triggers = ON') // Restore REPLACE capture after every restart.
   return dbInstance
 }
 
@@ -42,7 +43,7 @@ export function closeDatabase(): void {
   dbInstance = null
 }
 
-export const db = new Proxy({} as Database.Database, {
+export const db: Database.Database = new Proxy({} as Database.Database, {
   get(_target, prop) {
     const inst = getDb()
     const value = Reflect.get(inst as object, prop)
@@ -55,9 +56,37 @@ export const SCHEMA_VERSION = '1.10.11'
 
 export function initDatabase() {
   const db = getDb()
+  const freshInstall = !db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='app_settings'").get()
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE name='sync_state'").get()) {
+    const joining = db.prepare("SELECT v FROM sync_state WHERE k='replica_join_pending'").get() as {v:string}|undefined
+    const backend = db.prepare("SELECT v FROM sync_state WHERE k='sync_backend'").get() as {v:string}|undefined
+    if (joining?.v === '1' || backend?.v === 'vps') {
+      const version = db.prepare("SELECT value FROM app_settings WHERE key='schema_version'").get() as {value:string}|undefined
+      if (version?.value !== SCHEMA_VERSION) throw new Error('Prepare a verified sync migration before applying a database schema update')
+      db.pragma('journal_mode = WAL')
+      db.pragma('foreign_keys = ON')
+      return // Preserve server state: no sample data, defaults or repeated backfills.
+    }
+  }
   const dbPath = dbFilePath
   db.pragma('journal_mode = WAL')
   db.pragma('foreign_keys = ON')
+
+  db.transaction(() => applySchema(db, freshInstall, dbPath)).immediate()
+}
+
+function applySchema(db: Database.Database, freshInstall: boolean, dbPath: string) {
+  // Create the first-touch gate atomically with the settings table. If the app
+  // closes during its first schema migration, the next launch must still know
+  // this is an unverified fresh database.
+  if(freshInstall)db.transaction(()=>{
+    db.exec(`CREATE TABLE IF NOT EXISTS app_settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL DEFAULT '',
+      updated_at TEXT DEFAULT (datetime('now'))
+    );`)
+    db.prepare("INSERT OR IGNORE INTO app_settings(key,value) VALUES('first_touch_pending','1')").run()
+  })()
 
   db.exec(`
     -- ── Opérateurs ──────────────────────────────────────────────────────────
@@ -972,7 +1001,7 @@ export function initDatabase() {
   `)
 
   const legacyImportDone = db.prepare(`SELECT value FROM app_settings WHERE key = 'smlfixv2_json_import_v1'`).get() as { value?: string } | undefined
-  const downloadCandidates = [
+  const downloadCandidates = freshInstall ? [] : [
     join(process.env.USERPROFILE || '', 'Downloads'),
     'C:\\Users\\SML\\Downloads',
   ]

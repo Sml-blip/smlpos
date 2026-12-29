@@ -12,5 +12,7 @@ release2
 .orchids
 nul
 *.tsbuildinfo
+.seed-review/
 ERP_*.md
 apps/
+

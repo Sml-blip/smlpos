@@ -1,7 +1,8 @@
 import { app, shell, BrowserWindow, ipcMain, Menu, dialog, nativeImage } from 'electron'
 import type { NativeImage } from 'electron'
-import { join, extname, basename } from 'path'
-import { randomUUID } from 'crypto'
+import { join, extname, basename, resolve } from 'path'
+import { userInfo } from 'node:os'
+import { uuidv7 as randomUUID } from '../shared/uuid'
 import { safeMargins, withReportMargins } from './productMargins'
 import { setupGame } from './gameServer'
 import { inventoryService } from './inventoryCorrection'
@@ -9,10 +10,12 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSyn
 import { execFile } from 'child_process'
 import { promisify } from 'util'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
-import { initDatabase, connectDatabase, db, dbFilePath, SCHEMA_VERSION } from './db'
+import { prepareMigration } from './seed/prepareMigration'
+import { closeDatabase, initDatabase, connectDatabase, db, dbFilePath, SCHEMA_VERSION } from './db'
 import { createInvoiceDeliveryCopy } from './invoiceDeliveryCopy'
 import { bindRow } from './bindRow'
-import { setupAutoUpdater } from './updater'
+import { setupAutoUpdater, registerTestBuildUpdaterHandlers } from './updater'
+import { TEST_BUILD, UPLOAD_LOCKED, TEAM_LOCKED } from './buildFlags'
 import { wipeAllUserData, relaunchFresh, getResetDiagnostics } from './factoryReset'
 import { discoverRecoverableDatabases } from './userDataWipe'
 import { applyRemoteRows, getLocalTableCount, isPullTableAllowed, LOCAL_SETTINGS_KEYS } from './syncPull'
@@ -27,6 +30,10 @@ import {
   uploadR2Snapshot,
 } from './r2BackupService'
 import { startSupabaseKeepAlive } from './supabaseKeepAlive'
+import { registerSeedIpc, legacySyncGate } from './seed/ipc'
+import { HETZNER_API, registerHetznerSyncIpc } from './hetznerSync'
+import { newCashId, reserveNumber } from './seed/numbering'
+import { guardInvoiceEdit, requireReversal } from './seed/financialGuard'
 import { importDefaultProductCatalog } from './seedProducts'
 import { PrinterService, type GainschaPrintJob, registerPrinterIPC } from './printer/PrinterService'
 import { registerAppProtocol, getAppIndexUrl } from './appProtocol'
@@ -34,9 +41,35 @@ import { setupSessionCsp } from './sessionCsp'
 import { startBossApiServer, stopBossApiServer } from './bossApiServer'
 
 // ─── Backup ───────────────────────────────────────────────────────────────────
+if (TEST_BUILD) {
+  const profile = userInfo()
+  const roaming = resolve(profile.homedir, 'AppData', 'Roaming')
+  if (process.platform !== 'win32' || profile.username.toLowerCase() !== 'postest' ||
+      resolve(process.env.APPDATA || '.').toLowerCase() !== roaming.toLowerCase() ||
+      basename(profile.homedir).toLowerCase() !== 'postest') {
+    dialog.showErrorBox('SMLPOS Recette', 'Utilisez uniquement le compte Windows postest.')
+    process.exit(1)
+  }
+  app.setName('SMLPOS-Recette-1039')
+}
+if (TEAM_LOCKED) app.setName('SMLPOS-Team-RC-1039')
 bootstrapCanonicalUserDataPath()
+if (TEAM_LOCKED) app.setPath('sessionData', app.getPath('userData'))
+if (TEST_BUILD) {
+  if (resolve(app.getPath('userData')).toLowerCase() !== resolve(userInfo().homedir, 'AppData', 'Roaming', 'SMLPOS-Recette-1039').toLowerCase()) {
+    dialog.showErrorBox('SMLPOS Recette', 'Dossier de test invalide.')
+    process.exit(1)
+  }
+  console.log('[recette] userData=' + app.getPath('userData') + ' uploads=LOCKED updater=DISABLED')
+  app.on('session-created', session => {
+    session.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (_details, callback) => callback({ cancel: true }))
+  })
+  app.setPath('sessionData', app.getPath('userData'))
+}
 
 let mainWindow: BrowserWindow | null = null
+const chooseSaveFile = (options: Electron.SaveDialogOptions) => mainWindow ? dialog.showSaveDialog(mainWindow, options) : dialog.showSaveDialog(options)
+const chooseOpenFile = (options: Electron.OpenDialogOptions) => mainWindow ? dialog.showOpenDialog(mainWindow, options) : dialog.showOpenDialog(options)
 const execFileAsync = promisify(execFile)
 
 type InvoiceScanSource = {
@@ -139,7 +172,6 @@ async function registerInvoicePdfSource(path: string): Promise<{
     const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs')
     const document = await pdfjs.getDocument({
       data: new Uint8Array(buffer),
-      disableWorker: true,
       useSystemFonts: true,
     }).promise
     pageCount = document.numPages
@@ -209,7 +241,7 @@ function startAutoBackup() {
 let cachedAppIcon: NativeImage | undefined
 
 if (process.platform === 'win32') {
-  app.setAppUserModelId('com.smlpos.desktop')
+  app.setAppUserModelId(TEST_BUILD ? 'boutique.smlpos.recette1039' : 'com.smlpos.desktop')
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -616,6 +648,7 @@ function createWindow(): void {
     show: false,
     autoHideMenuBar: true,
     ...(appIcon ? { icon: appIcon } : {}),
+    title: TEST_BUILD ? 'SMLPOS — TEST BUILD' : UPLOAD_LOCKED ? 'SMLPOS — ENVOIS VERROUILLÉS' : 'SMLPOS',
     titleBarStyle: 'hidden',
     titleBarOverlay: {
       color: '#FFD600',
@@ -648,9 +681,9 @@ function createWindow(): void {
   }
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   if (process.platform !== 'win32') {
-    electronApp.setAppUserModelId('com.smlpos.desktop')
+    electronApp.setAppUserModelId(TEST_BUILD ? 'boutique.smlpos.recette1039' : 'com.smlpos.desktop')
   }
 
   const appIcon = getAppIcon()
@@ -675,15 +708,8 @@ app.whenReady().then(() => {
 
   // Initialize database (after pending factory wipe + legacy recovery)
   try {
-    connectDatabase()
-    try {
-      if (existsSync(dbFilePath)) {
-        const r = createProtectedBackup('pre_migration')
-        if (r) console.log('[backup] Pre-migration safety backup:', r.filename)
-      }
-    } catch (e) {
-      console.warn('[backup] Pre-migration backup skipped:', e)
-    }
+    const live = connectDatabase()
+    await prepareMigration(live, join(dbFilePath, '..', 'pre-sync-backups'))
     initDatabase()
     repairStoredMoneyPrecision()
     repairLegacyQuoteInventory()
@@ -691,15 +717,29 @@ app.whenReady().then(() => {
     repairDailyTreasuryTotalsFromReports()
   } catch (err) {
     console.error('DB init error:', err)
+    closeDatabase()
+    dialog.showErrorBox('SMLPOS — démarrage interrompu',
+      'Sauvegarde ou migration impossible. Ne supprimez aucun fichier. Contactez le support.\n' + String(err))
+    app.exit(1)
+    return
   }
 
   startAutoBackup()
-  startR2BackupScheduler()
-  startSupabaseKeepAlive()
-  startBossApiServer()
+  if (!UPLOAD_LOCKED) {
+    startR2BackupScheduler()
+    startSupabaseKeepAlive(legacySyncGate)
+    startBossApiServer()
+  }
   setupIpcHandlers()
+  registerHetznerSyncIpc()
   createWindow()
-  setupAutoUpdater(() => mainWindow)
+  console.log(`[startup] userData=${app.getPath('userData')} syncBackend=${HETZNER_API}`)
+  if (UPLOAD_LOCKED) {
+    console.log('[updater] DISABLED (test build)')
+    registerTestBuildUpdaterHandlers()
+  } else {
+    setupAutoUpdater(() => mainWindow)
+  }
 
   app.on('activate', function () {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
@@ -728,7 +768,7 @@ function setupIpcHandlers() {
     if (!cash) {
       const previous = db.prepare('SELECT solde_ouverture,total_entrees,total_sorties FROM caisse_interne WHERE date_journal < ? ORDER BY date_journal DESC LIMIT 1').get(date) as { solde_ouverture?: number; total_entrees?: number; total_sorties?: number } | undefined
       const opening = previous ? money3(Number(previous.solde_ouverture) + Number(previous.total_entrees) - Number(previous.total_sorties)) : 100
-      db.prepare('INSERT OR IGNORE INTO caisse_interne (id,date_journal,solde_ouverture) VALUES (?,?,?)').run(`ci-${date}`, date, opening)
+      db.prepare('INSERT OR IGNORE INTO caisse_interne (id,date_journal,solde_ouverture) VALUES (?,?,?)').run(newCashId(db, date), date, opening)
       cash = db.prepare('SELECT * FROM caisse_interne WHERE date_journal = ?').get(date) as Record<string, unknown>
     }
     return { date, cash }
@@ -957,7 +997,7 @@ function setupIpcHandlers() {
   ipcMain.handle('app:version', () => app.getVersion())
 
   ipcMain.handle('invoiceScan:chooseImage', async () => {
-    const result = await dialog.showOpenDialog(mainWindow ?? undefined, {
+    const result = await chooseOpenFile({
       title: 'Importer une facture fournisseur',
       properties: ['openFile'],
       filters: [
@@ -1110,7 +1150,7 @@ function setupIpcHandlers() {
   ipcMain.handle('reports:savePdf', async (_e, html: string, suggestedName = 'rapport.pdf') => {
     if (!html?.trim()) return { success: false, error: 'Rapport vide' }
     const safeName = String(suggestedName).replace(/[<>:"/\\|?*]/g, '-').replace(/\.pdf$/i, '') + '.pdf'
-    const target = await dialog.showSaveDialog(mainWindow ?? undefined, {
+    const target = await chooseSaveFile({
       title: 'Exporter en PDF',
       defaultPath: safeName,
       filters: [{ name: 'PDF', extensions: ['pdf'] }],
@@ -1305,7 +1345,7 @@ function setupIpcHandlers() {
           ? String(shift.session_type)
           : (reportInput.session_type === 'MATIN' ? 'MATIN' : 'SOIR')
         const sequence = existing ? 1 : ((db.prepare(`SELECT COUNT(*) AS count FROM rapports_caisse WHERE date_journal=? AND session_type=?`).get(dateJournal, sessionType) as { count: number }).count + 1)
-        const numero = String(existing?.numero ?? `RAP-${dateJournal.replace(/-/g, '')}-${sessionType === 'MATIN' ? 'M' : 'S'}-${String(sequence).padStart(2, '0')}`)
+        const numero = String(existing?.numero ?? reserveNumber(db, 'rapports_caisse', `RAP-${dateJournal.replace(/-/g, '')}-${sessionType === 'MATIN' ? 'M' : 'S'}-${String(sequence).padStart(2, '0')}`))
         const soldeReel = reportInput.solde_reel === null || reportInput.solde_reel === undefined ? null : money3(reportInput.solde_reel)
         const report = {
           id: String(existing?.id ?? randomUUID()), numero, shift_id: id, date_journal: dateJournal, session_type: sessionType,
@@ -1574,6 +1614,7 @@ function setupIpcHandlers() {
         AND statut NOT IN ('ANNULE', 'REVOQUE')
         ORDER BY created_at DESC LIMIT 1
       `).get(targetDate, targetDate) as { id: string; numero: string; created_at: string } | undefined
+      if(existing)guardInvoiceEdit(db,existing.id)
 
       const lignesF = db.prepare(`
         SELECT v.id AS vente_id, lv.produit_id, lv.designation, lv.quantite,
@@ -1661,7 +1702,7 @@ function setupIpcHandlers() {
         const prevRow = db.prepare(`SELECT value FROM app_settings WHERE key = ?`).get(seqKey) as { value?: string } | undefined
         const nextSeq = (parseInt(prevRow?.value ?? '0', 10) || 0) + 1
         db.prepare(`INSERT OR REPLACE INTO app_settings (key, value, updated_at) VALUES (?, ?, datetime('now'))`).run(seqKey, String(nextSeq))
-        numero = `${yy}/#${String(nextSeq).padStart(5, '0')}`
+        numero = reserveNumber(db,'documents',`${yy}/#${String(nextSeq).padStart(5, '0')}`)
       }
       const now = new Date().toISOString()
       const targetCreatedAt = new Date(`${targetDate}T12:00:00`).toISOString()
@@ -1980,7 +2021,7 @@ function setupIpcHandlers() {
     try {
       if (typeof base64 !== 'string' || !base64.trim()) return { success: false, error: 'Fichier Excel vide' }
       const safeName = `${basename(suggestedName, extname(suggestedName)) || 'export'}.xlsx`
-      const target = await dialog.showSaveDialog(mainWindow ?? undefined, {
+      const target = await chooseSaveFile({
         title: 'Enregistrer export Excel',
         defaultPath: safeName,
         filters: [{ name: 'Fichier Excel', extensions: ['xlsx'] }],
@@ -2007,7 +2048,7 @@ function setupIpcHandlers() {
     const current = db.prepare('SELECT has_serial_number, numero_serie, stock_actuel FROM produits WHERE id=?').get(id) as
       { has_serial_number: number; numero_serie: string | null; stock_actuel: number } | undefined
     if (!current) throw new Error('Produit introuvable')
-    const normalized = {
+    const normalized: Record<string, unknown> = {
       has_serial_number: 0, numero_serie: null,
       tva_achat_pct: 0, marge_pct: null, coef_av: null,
       cout_supplementaire: 0, cout_de_revient: null, prix_vente_ht: null, pvp: null,
@@ -4008,7 +4049,7 @@ function setupIpcHandlers() {
       const soldeOuverture = yesterday
         ? yesterday.solde_ouverture + yesterday.total_entrees - yesterday.total_sorties
         : 100
-      const id = `ci-${today}`
+      const id = newCashId(db, today)
       db.prepare(`INSERT OR IGNORE INTO caisse_interne (id, date_journal, solde_ouverture) VALUES (?, ?, ?)`).run(id, today, soldeOuverture)
       row = db.prepare('SELECT * FROM caisse_interne WHERE date_journal = ?').get(today) as Record<string, unknown>
       if (row) enqueueSync('caisse_interne', 'INSERT', row)
@@ -4387,7 +4428,7 @@ function setupIpcHandlers() {
     const productMeta = credit.type === 'CREDIT' && product
       ? `[SMLPOS_ACCOUNTING]${JSON.stringify({ nature: 'PRODUIT', produitId: product.id, produit: product.nom, quantite: quantity })}`
       : ''
-    const row = bindRow({
+    const row: Record<string, unknown> = bindRow({
       id: '',
       client_id: '',
       client_nom: '',
@@ -4438,6 +4479,7 @@ function setupIpcHandlers() {
   // Changes are applied as a financial delta so client balances, the cash shift,
   // organisation totals, and inventory remain consistent with the edited movement.
   ipcMain.handle('credits:update', (_e, id: string, patch: Record<string, unknown>) => {
+    requireReversal(db)
     const previous = db.prepare(`SELECT * FROM credits_clients WHERE id=?`).get(id) as Record<string, unknown> | undefined
     if (!previous) throw new Error('Mouvement crédit introuvable')
     const nextType = String(patch.type ?? previous.type) === 'PAIEMENT' ? 'PAIEMENT' : 'CREDIT'
@@ -4744,7 +4786,7 @@ function setupIpcHandlers() {
 
   // ── Retours (Returns) ──────────────────────────────────────────────────────
   ipcMain.handle('retours:create', (_e, retour: Record<string, unknown>) => {
-    const row = bindRow({
+    const row: Record<string, unknown> = bindRow({
       id: '',
       vente_id: '',
       vente_numero: '',
@@ -4914,6 +4956,7 @@ function setupIpcHandlers() {
 
   // ── Ventes: Exchange ──────────────────────────────────────────────────────
   ipcMain.handle('ventes:exchange', (_e, venteId: string, payload: Record<string, unknown>) => {
+    requireReversal(db)
     const vente = db.prepare(`SELECT * FROM ventes WHERE id=?`).get(venteId) as Record<string, unknown> | undefined
     if (!vente) return { success: false, error: 'Vente introuvable' }
     if (vente.statut === 'ANNULEE' || vente.type_vente === 'DEVIS') return { success: false, error: 'Cette vente ne peut pas être échangée' }
@@ -5463,7 +5506,7 @@ function setupIpcHandlers() {
   })
   ipcMain.handle('documents:create', (_e, doc: Record<string, unknown>, lignes: Record<string, unknown>[]) => {
     const now = new Date().toISOString()
-    const normalizedDoc = normalizeMoneyFields({
+    const normalizedDoc: Record<string, unknown> = normalizeMoneyFields({
       vente_id: null, fournisseur_id: null, client_id: null,
       client_nom: null, client_tel: null, client_adresse: null, client_matricule: null,
       shift_id: null, statut_paiement: 'PAYE', montant_paye: 0,
@@ -5535,6 +5578,7 @@ function setupIpcHandlers() {
     return { success: true, id: normalizedDoc.id, numero: normalizedDoc.numero }
   })
   ipcMain.handle('documents:update', (_e, id: string, data: Record<string, unknown>) => {
+    guardInvoiceEdit(db,id,data)
     const FORBIDDEN = new Set(['numero', 'type_document', 'vente_id', 'created_at', 'avoir_id', 'document_origine_id'])
     if (Object.keys(data).some(k => FORBIDDEN.has(k))) {
       return { success: false, error: 'Champ interdit (numéro immuable)' }
@@ -5599,6 +5643,7 @@ function setupIpcHandlers() {
   })
 
   ipcMain.handle('documents:replaceLignes', (_e, documentId: string, lignes: Record<string, unknown>[], totals: { total_ht: number; total_tva: number; total_ttc: number; ht_7?: number; tva_7?: number; ht_19?: number; tva_19?: number; total_remise?: number }) => {
+    guardInvoiceEdit(db,documentId)
     const normalizedLignes = lignes.map(l => normalizeDocumentLine(l))
     const normalizedTotals = normalizeMoneyFields({ ...totals }, ['total_ht', 'total_tva', 'total_ttc', 'ht_7', 'tva_7', 'ht_19', 'tva_19', 'total_remise'])
     const doc = db.prepare(`SELECT id, statut, type_document, vente_id FROM documents WHERE id = ?`).get(documentId) as { id: string; statut: string; type_document: string; vente_id?: string | null } | undefined
@@ -5632,7 +5677,7 @@ function setupIpcHandlers() {
         for (const line of normalizedLignes) validateLineSerials(line, claimedSerials)
         db.prepare(`DELETE FROM lignes_document WHERE document_id = ?`).run(documentId)
         for (const l of normalizedLignes) {
-          const nl = { ...l, document_id: documentId }
+          const nl: Record<string, unknown> = { ...l, document_id: documentId }
           insertLigne.run(nl)
           if (doc.vente_id) {
             insertVenteLigne.run({
@@ -5703,7 +5748,7 @@ function setupIpcHandlers() {
     const seqPrefix = `${prefixAvoir}-${dateStr}-`
     const lastNum = db.prepare(`SELECT numero FROM documents WHERE numero LIKE ? ORDER BY created_at DESC LIMIT 1`).get(`${seqPrefix}%`) as { numero: string } | undefined
     const nextSeq = lastNum ? (parseInt(lastNum.numero.split('-').pop() || '0') || 0) + 1 : 1
-    const avoirNumero = `${seqPrefix}${String(nextSeq).padStart(3, '0')}`
+    const avoirNumero = reserveNumber(db, 'documents', `${seqPrefix}${String(nextSeq).padStart(3, '0')}`)
 
     const lignes = db.prepare(`SELECT * FROM lignes_document WHERE document_id = ?`).all(id) as Record<string, unknown>[]
     const now = new Date().toISOString()
@@ -5998,9 +6043,18 @@ function setupIpcHandlers() {
   })
 
   const SYNC_MAX_ATTEMPTS = 10 // give up after 10 consecutive failures
+
+  // Seed / device-sync panel (new backend). Lazy: nothing is created or contacted until the panel is used.
+  registerSeedIpc(() => {
+    const q = (cond: string) => (db.prepare(
+      `SELECT COUNT(*) AS cnt FROM sync_queue WHERE synced_at IS NULL AND attempts ${cond} ${SYNC_MAX_ATTEMPTS}`,
+    ).get() as { cnt: number }).cnt ?? 0
+    return { pending: q('<'), failed: q('>=') }
+  })
   const SYNC_QUEUE_BATCH = 500
 
   ipcMain.handle('sync:queue:getPending', () => {
+    if (!legacySyncGate.allowed()) return []
     // Only return items that haven't exceeded max attempts
     return db.prepare(
       `SELECT id, table_name, operation, payload FROM sync_queue
@@ -6115,6 +6169,7 @@ function setupIpcHandlers() {
   })
 
   ipcMain.handle('sync:pull:applyRows', (_e, tableName: string, rows: Record<string, unknown>[]) => {
+    if (!legacySyncGate.allowed()) return { applied: 0, skipped: 0, error: 'Legacy sync disabled for VPS mode' }
     if (!isPullTableAllowed(tableName)) return { applied: 0, skipped: 0, error: 'table not allowed' }
     try {
       const result = applyRemoteRows(db, tableName, rows ?? [])

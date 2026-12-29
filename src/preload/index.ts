@@ -2,6 +2,9 @@ import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 
 const api = {
+  hetznerOverview: () => ipcRenderer.invoke('hetzner:overview'),
+  hetznerLogin: (credentials: { username: string; password: string }) => ipcRenderer.invoke('hetzner:login', credentials),
+  hetznerPreflight: () => ipcRenderer.invoke('hetzner:preflight'),
   // DB generic
   dbQuery: (sql: string, params?: unknown[]) => ipcRenderer.invoke('db:query', sql, params),
   dbRun: (sql: string, params?: unknown[]) => ipcRenderer.invoke('db:run', sql, params),
@@ -25,6 +28,42 @@ const api = {
     ipcRenderer.on('update:status', handler)
     return () => ipcRenderer.removeListener('update:status', handler)
   },
+
+  // Seed / device sync panel (new backend)
+  sync2Issues: () => ipcRenderer.invoke('sync2:issues'),
+  onSync2Changed: (callback: (count: number) => void) => {
+    const handler=(_event: Electron.IpcRendererEvent,count:number)=>callback(count)
+    ipcRenderer.on('sync2:changed',handler)
+    return ()=>{ ipcRenderer.removeListener('sync2:changed',handler) }
+  },
+  sync2PrepareReplica: (phrase: string) => ipcRenderer.invoke('sync2:prepareReplica', phrase),
+  sync2JoinReplica: () => ipcRenderer.invoke('sync2:joinReplica'),
+  sync2ReserveNumber: (table: string, proposed: string) => ipcRenderer.invoke('sync2:reserveNumber', table, proposed),
+  sync2LegacyBegin: () => ipcRenderer.invoke('sync2:legacyBegin'),
+  sync2LegacyEnd: (token: string) => ipcRenderer.invoke('sync2:legacyEnd', token),
+  sync2Retry: () => ipcRenderer.invoke('sync2:retry'),
+  sync2Export: () => ipcRenderer.invoke('sync2:export'),
+  seedStatus: (force = false) => ipcRenderer.invoke('seed:status', force),
+  seedPendingDevices: () => ipcRenderer.invoke('seed:pendingDevices'),
+  seedApproveDevice: (id:string, code:string) => ipcRenderer.invoke('seed:approveDevice',id,code),
+  seedDenyDevice: (id:string) => ipcRenderer.invoke('seed:denyDevice', id),
+  teamCreateInvite: (userId:string) => ipcRenderer.invoke('team:createInvite', userId),
+  teamClaimInvite: (baseUrl:string, code:string) => ipcRenderer.invoke('team:claimInvite', baseUrl, code),
+  seedRevokeDevice: (id:string) => ipcRenderer.invoke('seed:revokeDevice', id),
+  teamListUsers: () => ipcRenderer.invoke('team:listUsers'),
+  teamCreateUser: (input: {username:string; displayName:string; password:string; role:'admin'|'manager'|'cashier'; permissions?:Record<string,boolean>}) => ipcRenderer.invoke('team:createUser', input),
+  teamUpdateUser: (id:string, input: {displayName?:string; role?:'admin'|'manager'|'cashier'; permissions?:Record<string,boolean>; active?:boolean}) => ipcRenderer.invoke('team:updateUser', id, input),
+  teamResetUserPassword: (id:string, password:string) => ipcRenderer.invoke('team:resetUserPassword', id, password),
+  seedEnrollmentIdentity: (baseUrl: string) => ipcRenderer.invoke('seed:enrollmentIdentity', baseUrl),
+  seedRegister: (baseUrl: string, username: string, password: string, name: string) => ipcRenderer.invoke('seed:register', baseUrl, username, password, name),
+  seedBackupAndCheck: () => ipcRenderer.invoke('seed:backupAndCheck'),
+  seedRecheck: () => ipcRenderer.invoke('seed:recheck'),
+  seedApprove: (phrase: string) => ipcRenderer.invoke('seed:approve', phrase),
+  seedRun: () => ipcRenderer.invoke('seed:run'),
+  seedPause: () => ipcRenderer.invoke('seed:pause'),
+  seedNewPass: () => ipcRenderer.invoke('seed:newPass'),
+  seedRejected: () => ipcRenderer.invoke('seed:rejected'),
+  seedExportReport: () => ipcRenderer.invoke('seed:exportReport'),
 
   // Operateurs
   operateursList: () => ipcRenderer.invoke('operateurs:list'),
@@ -305,6 +344,8 @@ const api = {
   r2UploadNow: () => ipcRenderer.invoke('r2:uploadNow'),
   r2Restore: (key: string) => ipcRenderer.invoke('r2:restore', key),
 }
+
+export type DesktopApi = typeof api
 
 if (process.contextIsolated) {
   try {
