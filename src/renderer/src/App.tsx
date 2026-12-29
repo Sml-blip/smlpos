@@ -72,7 +72,17 @@ export default function App() {
   const [pendingSupplierPayments, setPendingSupplierPayments] = useState(0)
   const [pendingTreasuryMovements, setPendingTreasuryMovements] = useState(0)
   const lockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const { status: updateStatus, showModal: showUpdateModal, isManualChecking, checkForUpdates, installUpdate, dismissError } = useAppUpdater(appVersion)
+  const {
+    status: updateStatus,
+    latestVersion: updateLatestVersion,
+    showModal: showUpdateModal,
+    isManualChecking,
+    checkForUpdates,
+    installUpdate,
+    dismissError,
+    snoozeOneHour,
+    openModal: openUpdateModal,
+  } = useAppUpdater(appVersion)
 
   const setupLock = useCallback(async () => {
     try {
@@ -340,7 +350,12 @@ export default function App() {
         {activeTab === 'settings'       && <SettingsTab onCheckForUpdates={checkForUpdates} updateChecking={isManualChecking} />}
       </div>
 
-      <StatusBar />
+      <StatusBar
+        updateStatus={updateStatus}
+        latestVersion={updateLatestVersion}
+        onOpenUpdate={openUpdateModal}
+        onInstallUpdate={installUpdate}
+      />
 
       {showShiftModal && <ShiftModal />}
 
@@ -376,8 +391,10 @@ export default function App() {
         <UpdateModal
           status={updateStatus}
           currentVersion={appVersion}
+          latestVersion={updateLatestVersion}
           onInstall={installUpdate}
           onRetry={() => checkForUpdates(true)}
+          onSnooze={snoozeOneHour}
           onDismiss={updateStatus.state === 'error' ? dismissError : undefined}
         />
       )}

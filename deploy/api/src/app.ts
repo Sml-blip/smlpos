@@ -251,6 +251,47 @@ export function createApp(pool: Pool, config: Config) {
       isSeedPc,
     })
   })
+  app.post('/auth/track-login',async c=>{
+    const schema=z.object({ username:z.string().trim().min(1).max(80), password:z.string().min(1).max(256) }).strict()
+    const data=schema.parse(await c.req.json())
+    const ip=c.req.header('X-Real-IP')??'local'
+    const bucket=digest(`track:${ip}:${data.username.toLowerCase()}`)
+    const now=Date.now()
+    for(const [k,v] of attempts) if(v.until<now) attempts.delete(k)
+    const entry=attempts.get(bucket)??{count:0,until:now+15*60_000}
+    if(entry.count>=8) throw new ApiError(429,'RATE_LIMIT','Trop de tentatives. Réessayez plus tard.')
+    entry.count++; attempts.set(bucket,entry)
+    const user=(await pool.query(
+      'SELECT id,username,password_hash,role,display_name,permissions_json,totp_secret,totp_enabled,totp_last_step FROM app_users WHERE lower(username)=lower($1) AND active=true',
+      [data.username]
+    )).rows[0]
+    let matchedTotpStep: number | null = null
+    let authenticatedOk = false
+    if(user) {
+      if(user.totp_enabled && user.totp_secret && /^\s*\d{6}\s*$/.test(data.password)) {
+        matchedTotpStep = verifyTotpStep(user.username, user.totp_secret, data.password, Number(user.totp_last_step ?? 0))
+        authenticatedOk = matchedTotpStep !== null
+      } else {
+        authenticatedOk = await verify(user.password_hash, data.password)
+      }
+    }
+    if(!user || !authenticatedOk) throw new ApiError(401,'INVALID_LOGIN','Identifiants ou code OTP incorrects')
+    const permissions = effectivePermissions(user.role, user.permissions_json)
+    const allowed = user.role==='admin' || user.role==='manager' || user.role==='boss' || permissions.treasury === true
+    if(!allowed) throw new ApiError(403,'TRACK_FORBIDDEN','Ce compte n’a pas accès au tableau de suivi (Paramètres → Équipe & Sync).')
+    if(matchedTotpStep !== null) {
+      await pool.query('UPDATE app_users SET totp_last_step=$2 WHERE id=$1 AND totp_last_step<$2',[user.id,matchedTotpStep])
+    }
+    attempts.delete(bucket)
+    return c.json({
+      ok:true,
+      userId:user.id,
+      username:user.username,
+      displayName:user.display_name ?? user.username,
+      role:user.role,
+      permissions,
+    })
+  })
   app.post('/auth/refresh',async c=>{
     requireVersion(c.req.header('X-Client-Version')??'',config.minimumVersion)
     await loadClaimedPc3()

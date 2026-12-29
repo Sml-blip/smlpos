@@ -6,6 +6,8 @@
   <title>SMLPOS — Téléchargement Équipe (Android &amp; Windows)</title>
   <meta name="description" content="Téléchargez la dernière version officielle de SMLPOS pour Android (APK) et Windows (PC) avec synchronisation d'équipe en temps réel." />
   <meta name="theme-color" content="#65528D" />
+  <link rel="icon" type="image/png" href="./icon.png" />
+  <link rel="apple-touch-icon" href="./icon.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -69,12 +71,9 @@
       width: 32px;
       height: 32px;
       border-radius: 10px;
-      background: linear-gradient(135deg, #65528D, #01875F);
-      display: grid;
-      place-items: center;
-      color: #fff;
-      font-weight: 800;
-      font-size: 15px;
+      object-fit: cover;
+      display: block;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
     }
     .live-pill {
       display: inline-flex;
@@ -126,13 +125,8 @@
       height: 88px;
       flex-shrink: 0;
       border-radius: 22px;
-      background: linear-gradient(145deg, #65528D 0%, #4A3872 60%, #01875F 100%);
-      display: grid;
-      place-items: center;
-      color: #fff;
-      font-size: 32px;
-      font-weight: 800;
-      letter-spacing: -1px;
+      object-fit: cover;
+      display: block;
       box-shadow: 0 10px 24px rgba(101, 82, 141, 0.25);
     }
     .app-meta { flex: 1; min-width: 0; }
@@ -405,9 +399,55 @@
     }
     .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
+    .sticky-footer {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 30;
+      background: rgba(255, 255, 255, 0.94);
+      backdrop-filter: blur(12px);
+      border-top: 1px solid var(--outline);
+      padding: 10px 18px;
+      box-shadow: 0 -6px 24px rgba(33, 27, 45, 0.08);
+    }
+    .sticky-footer-inner {
+      max-width: 960px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .sticky-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 13px;
+      font-weight: 700;
+    }
+    .sticky-brand img {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      object-fit: cover;
+    }
+    .sticky-actions {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    .sticky-actions .btn {
+      padding: 9px 16px;
+      font-size: 13px;
+      flex: 0 0 auto;
+    }
+    main { padding-bottom: 108px; }
+
     @media (max-width: 640px) {
       .hero { padding: 20px; }
-      .app-icon { width: 72px; height: 72px; font-size: 26px; border-radius: 18px; }
+      .app-icon { width: 72px; height: 72px; border-radius: 18px; }
       .stats { grid-template-columns: repeat(2, 1fr); gap: 12px; }
       .stat { border-right: none; background: var(--surface-variant); border-radius: 12px; padding: 10px; }
     }
@@ -417,8 +457,8 @@
   <header class="topbar">
     <div class="topbar-inner">
       <a class="brand" href="#">
-        <span class="brand-badge">S</span>
-        <span>SML Store</span>
+        <img class="brand-badge" src="./icon.png" alt="SMLPOS" />
+        <span>SMLPOS Store</span>
       </a>
       <span class="live-pill" id="liveBadge">
         <span class="live-dot"></span>
@@ -431,7 +471,7 @@
     <!-- Hero Play Store Card -->
     <section class="hero">
       <div class="hero-top">
-        <div class="app-icon">POS</div>
+        <img class="app-icon" src="./icon.png" alt="SMLPOS" />
         <div class="app-meta">
           <h1 class="app-title">SMLPOS — Équipe &amp; Caisse</h1>
           <div class="app-dev">
@@ -576,6 +616,19 @@
     </footer>
   </main>
 
+  <div class="sticky-footer" id="stickyFooter">
+    <div class="sticky-footer-inner">
+      <div class="sticky-brand">
+        <img src="./icon.png" alt="SMLPOS" />
+        <span id="footerVersionLabel">SMLPOS · Dernière version</span>
+      </div>
+      <div class="sticky-actions">
+        <a id="footerApk" class="btn btn-primary" href="https://github.com/Sml-blip/smlpos/releases/latest">Télécharger APK</a>
+        <a id="footerWin" class="btn btn-secondary" href="https://github.com/Sml-blip/smlpos/releases/latest">Windows .exe</a>
+      </div>
+    </div>
+  </div>
+
   <div class="toast" id="toast">Lien copié !</div>
 
   <script>
@@ -637,8 +690,10 @@
             : `Version ${latest.tag_name} — Synchronisation d'équipe SMLPOS (caisse partagée Matin/Soir, connexion OTP 6 chiffres Google Authenticator, gestion des utilisateurs et permissions).`;
 
         const btnApk = document.getElementById('btnApk');
+        const footerApk = document.getElementById('footerApk');
         if (apk) {
           btnApk.href = apk.browser_download_url;
+          if (footerApk) footerApk.href = apk.browser_download_url;
           document.getElementById('statApkSize').textContent = fmtSize(apk.size);
           document.getElementById('btnApkLabel').textContent = `Installer sur Android (${fmtSize(apk.size)})`;
         } else {
@@ -647,8 +702,12 @@
         }
 
         const btnWin = document.getElementById('btnWin');
+        const footerWin = document.getElementById('footerWin');
+        const footerLabel = document.getElementById('footerVersionLabel');
+        if (footerLabel) footerLabel.textContent = `SMLPOS ${latest.tag_name}`;
         if (exe) {
           btnWin.href = exe.browser_download_url;
+          if (footerWin) footerWin.href = exe.browser_download_url;
           document.getElementById('statWinSize').textContent = fmtSize(exe.size);
           document.getElementById('btnWinLabel').textContent = `Windows PC (${latest.tag_name})`;
         } else {

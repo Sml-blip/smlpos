@@ -1,12 +1,20 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useAppStore } from '../store/appStore'
-import { Wifi, WifiOff, Clock, LogOut, CloudOff, RefreshCw, AlertTriangle, CheckCircle2, X, Info, FileText, BellRing, MonitorSmartphone } from 'lucide-react'
+import { Wifi, WifiOff, Clock, LogOut, CloudOff, RefreshCw, AlertTriangle, CheckCircle2, X, Info, FileText, BellRing, MonitorSmartphone, Download } from 'lucide-react'
 import { formatPrice } from '../lib/utils'
 import FermetureCaisseModal from './FermetureCaisseModal'
 import SyncPanel from './SyncPanel'
 import { getPendingCount, getFailedCount, processSyncQueue, pullSyncFromRemote, resetFailedItems, purgeFailedItems } from '../lib/sync'
 import { isSupabaseEnabled } from '../lib/supabase'
 import { runAction } from '../lib/apiCall'
+import type { UpdateStatusPayload } from '../lib/useAppUpdater'
+
+interface StatusBarProps {
+  updateStatus?: UpdateStatusPayload
+  latestVersion?: string
+  onOpenUpdate?: () => void
+  onInstallUpdate?: () => void
+}
 
 const api = window.api
 
@@ -24,7 +32,7 @@ const reminderTiming = (now: Date, timeValue: string) => {
   }
 }
 
-export default function StatusBar() {
+export default function StatusBar({ updateStatus, latestVersion, onOpenUpdate, onInstallUpdate }: StatusBarProps) {
   const { isOnline, currentShift, currentOperateur } = useAppStore()
   const [showSyncPanel, setShowSyncPanel] = useState(false)
   const [syncPanelMode, setSyncPanelMode] = useState<'manage' | 'join'>('manage')
@@ -269,6 +277,24 @@ export default function StatusBar() {
         )}
 
         <div className="ml-auto flex items-center gap-2">
+          {updateStatus && (updateStatus.state === 'available' || updateStatus.state === 'downloading' || updateStatus.state === 'downloaded') && (
+            <button
+              type="button"
+              onClick={() => {
+                if (updateStatus.state === 'downloaded' && onInstallUpdate) onInstallUpdate()
+                else onOpenUpdate?.()
+              }}
+              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold shadow-sm transition-colors whitespace-nowrap shrink-0"
+              title="Télécharger et installer la mise à jour SMLPOS"
+            >
+              <Download size={10} />
+              {updateStatus.state === 'downloaded'
+                ? `Télécharger & installer v${updateStatus.version}`
+                : updateStatus.state === 'downloading'
+                  ? `MàJ${latestVersion ? ` v${latestVersion}` : ''} · ${Math.round(updateStatus.percent)}%`
+                  : `Télécharger & installer v${updateStatus.version}`}
+            </button>
+          )}
           {currentOperateur && (
             <button
               onClick={() => { setSyncPanelMode('manage'); setShowSyncPanel(true) }}

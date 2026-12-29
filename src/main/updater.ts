@@ -134,12 +134,14 @@ export function setupAutoUpdater(getMainWindow: () => BrowserWindow | null): voi
     autoUpdater.quitAndInstall(false, true)
   })
 
-  // Delay so the UI is ready before a blocking update modal
-  setTimeout(() => {
+  // Delay so the UI is ready before an update popup, then re-check every 15 min.
+  const runSilentCheck = () => {
     autoUpdater.checkForUpdates().catch(err => {
-      console.warn('[updater] Startup check failed:', err)
+      console.warn('[updater] Periodic check failed:', err)
     })
-  }, 8000)
+  }
+  setTimeout(runSilentCheck, 8000)
+  setInterval(runSilentCheck, 15 * 60_000)
 }
 
 export function registerTestBuildUpdaterHandlers(): void {
