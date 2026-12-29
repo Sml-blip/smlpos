@@ -10,7 +10,7 @@ import type { Pool } from './db.ts'
 import { registerSeedRoutes } from './seed.ts'
 import { registerSync2Routes } from './sync2.ts'
 
-export type Config = { pc3Id?:string; pc3Hash?:string; privateKey: string; issuer: string; keyId: string; minimumVersion: string; liveWrites: boolean; syncUrl: string; seedStaging?:boolean; sync2Enabled?:boolean; sync2Push?:boolean; allowProdWrites?:boolean; allowProdSeed?:boolean; stagingOnly?:boolean }
+export type Config = { pc3Id?:string; pc3Hash?:string; privateKey: string; issuer: string; keyId: string; minimumVersion: string; liveWrites: boolean; syncUrl: string; seedStaging?:boolean; sync2Enabled?:boolean; sync2Push?:boolean; allowProdWrites?:boolean; allowProdSeed?:boolean; stagingOnly?:boolean; autoApproveTeamDevices?:boolean; maxActiveDevices?:number }
 export const PERMISSION_KEYS = ['sell','shifts','refunds','inventory','purchases','treasury','users'] as const
 export type PermissionKey = typeof PERMISSION_KEYS[number]
 export type Permissions = Record<PermissionKey, boolean>
@@ -75,6 +75,8 @@ export function createApp(pool: Pool, config: Config) {
   const prodWrites = configured && config.allowProdWrites===true
   const seedEnabled = (rehearsal && config.seedStaging===true) || (prodWrites && config.allowProdSeed===true)
   const pushEnabled = (rehearsal || prodWrites) && config.sync2Enabled===true && config.sync2Push===true
+  const autoApprove = config.autoApproveTeamDevices===true
+  const maxDevices = Number.isInteger(config.maxActiveDevices) && (config.maxActiveDevices ?? 0) >= 1 ? (config.maxActiveDevices as number) : 3
   const app = new Hono<{ Variables: { identity: Identity } }>()
   const privateKey = createPrivateKey(config.privateKey)
   const publicKey = createPublicKey(privateKey)
@@ -100,7 +102,7 @@ export function createApp(pool: Pool, config: Config) {
   })
   app.get('/health',async c=>{
     await pool.query('SELECT 1')
-    return c.json({ok:true,stage:'staging',schemaVersion:1,minClientVersion:config.minimumVersion,liveWritesEnabled:config.liveWrites,seedingEnabled:false,seedStagingEnabled:seedEnabled,sync2PushEnabled:pushEnabled,sync2Enabled:config.sync2Enabled===true,stagingOnly:config.stagingOnly===true})
+    return c.json({ok:true,stage:'staging',schemaVersion:1,minClientVersion:config.minimumVersion,liveWritesEnabled:config.liveWrites,seedingEnabled:false,seedStagingEnabled:seedEnabled,sync2PushEnabled:pushEnabled,sync2Enabled:config.sync2Enabled===true,stagingOnly:config.stagingOnly===true,autoApproveTeamDevices:autoApprove,maxActiveDevices:maxDevices})
   })
   app.get('/.well-known/jwks.json',c=>c.json({keys:[jwk]}))
   app.post('/auth/login',async c=>{
@@ -135,25 +137,30 @@ export function createApp(pool: Pool, config: Config) {
         throw new ApiError(403,'DEVICE_MISMATCH','Identité non approuvée')
       if(!device) {
         const count=Number((await client.query('SELECT count(*) n FROM devices WHERE revoked_at IS NULL')).rows[0].n)
-        if(count>=3) throw new ApiError(409,'DEVICE_LIMIT','Trois appareils sont déjà inscrits')
+        if(count>=maxDevices) throw new ApiError(409,'DEVICE_LIMIT',`Limite atteinte (${maxDevices} appareils actifs)`)
         if(!primary) {
           const owner=await client.query("SELECT 1 FROM devices d JOIN app_users u ON u.id=d.user_id WHERE d.id=$1 AND d.credential_hash=$2 AND d.approved_by=d.id AND d.approved_at IS NOT NULL AND d.revoked_at IS NULL AND u.active AND u.role='admin'",[config.pc3Id,config.pc3Hash])
           if(!owner.rowCount)throw new ApiError(403,'PC3_REQUIRED','Connectez le poste principal')
-          await client.query("DELETE FROM device_requests WHERE requested_at<=now()-interval '15 minutes'")
-          const queued=await client.query('SELECT count(*) n FROM device_requests WHERE user_id=$1 AND device_id<>$2',[user.id,data.deviceId])
-          if(Number(queued.rows[0].n)>=5)throw new ApiError(429,'PENDING_LIMIT','Trop de demandes')
-          const pending=await client.query(`INSERT INTO device_requests(device_id,user_id,credential_hash,name,platform,client_version)
-            VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(device_id) DO UPDATE SET client_version=excluded.client_version
-            WHERE device_requests.user_id=excluded.user_id AND device_requests.credential_hash=excluded.credential_hash
-              AND device_requests.name=excluded.name AND device_requests.platform=excluded.platform RETURNING device_id`,
-            [data.deviceId,user.id,secretHash,data.deviceName,data.platform,version])
-          if(!pending.rowCount)throw new ApiError(403,'DEVICE_MISMATCH','Demande différente')
-          await client.query('COMMIT')
-          // Pending requests consume the login rate limit until approval.
-          const matchCode = matchCodeFromHash(secretHash)
-          return c.json({code:'DEVICE_PENDING',matchCode,message:'Validation sur PC 3 requise ('+matchCode+') : '+secretHash.slice(0,16)},403)
+          if(autoApprove) {
+            await client.query("INSERT INTO devices(id,user_id,name,platform,client_version,credential_hash,approved_by,approved_at) VALUES($1,$2,$3,$4,$5,$6,$7,now())",[data.deviceId,user.id,data.deviceName,data.platform,version,secretHash,config.pc3Id.toLowerCase()])
+          } else {
+            await client.query("DELETE FROM device_requests WHERE requested_at<=now()-interval '15 minutes'")
+            const queued=await client.query('SELECT count(*) n FROM device_requests WHERE user_id=$1 AND device_id<>$2',[user.id,data.deviceId])
+            if(Number(queued.rows[0].n)>=5)throw new ApiError(429,'PENDING_LIMIT','Trop de demandes')
+            const pending=await client.query(`INSERT INTO device_requests(device_id,user_id,credential_hash,name,platform,client_version)
+              VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(device_id) DO UPDATE SET client_version=excluded.client_version
+              WHERE device_requests.user_id=excluded.user_id AND device_requests.credential_hash=excluded.credential_hash
+                AND device_requests.name=excluded.name AND device_requests.platform=excluded.platform RETURNING device_id`,
+              [data.deviceId,user.id,secretHash,data.deviceName,data.platform,version])
+            if(!pending.rowCount)throw new ApiError(403,'DEVICE_MISMATCH','Demande différente')
+            await client.query('COMMIT')
+            // Pending requests consume the login rate limit until approval.
+            const matchCode = matchCodeFromHash(secretHash)
+            return c.json({code:'DEVICE_PENDING',matchCode,message:'Validation sur PC 3 requise ('+matchCode+') : '+secretHash.slice(0,16)},403)
+          }
+        } else {
+          await client.query("INSERT INTO devices(id,user_id,name,platform,client_version,credential_hash,approved_by,approved_at) VALUES($1,$2,$3,$4,$5,$6,$1,now())",[data.deviceId,user.id,data.deviceName,data.platform,version,secretHash])
         }
-        await client.query("INSERT INTO devices(id,user_id,name,platform,client_version,credential_hash,approved_by,approved_at) VALUES($1,$2,$3,$4,$5,$6,$1,now())",[data.deviceId,user.id,data.deviceName,data.platform,version,secretHash])
       } else await client.query('UPDATE devices SET last_seen_at=now(),client_version=$2,name=$3 WHERE id=$1',[data.deviceId,version,data.deviceName])
       await client.query('DELETE FROM refresh_sessions WHERE device_id=$1',[data.deviceId])
       refresh=randomBytes(48).toString('base64url')
@@ -288,7 +295,7 @@ export function createApp(pool: Pool, config: Config) {
       if(!pending || pending.credential_hash.slice(0,16)!==code)
         throw new ApiError(409,'INVALID_REQUEST','Demande ou code invalide')
       const active=await client.query('SELECT id FROM devices WHERE revoked_at IS NULL')
-      if(active.rows.length>=3)throw new ApiError(409,'DEVICE_LIMIT','Trois appareils sont déjà inscrits')
+      if(active.rows.length>=maxDevices)throw new ApiError(409,'DEVICE_LIMIT',`Limite atteinte (${maxDevices} appareils actifs)`)
       await client.query(`INSERT INTO devices(id,user_id,name,platform,client_version,credential_hash,approved_by,approved_at)
         VALUES($1,$2,$3,$4,$5,$6,$7,now())`,[id,pending.user_id,pending.name,pending.platform,pending.client_version,pending.credential_hash,identity.deviceId])
       await client.query('DELETE FROM device_requests WHERE device_id=$1',[id])
