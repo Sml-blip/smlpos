@@ -1,13 +1,19 @@
-using System;
+﻿using System;
+using System.Collections.Generic;
 using System.Diagnostics;
-using System.Drawing;
 using System.IO;
+using System.Linq;
+using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
-using System.Windows.Forms;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Markup;
+using System.Windows.Media;
+using System.Windows.Threading;
 
 namespace SmlposTeamSyncWizard
 {
@@ -16,532 +22,542 @@ namespace SmlposTeamSyncWizard
         [STAThread]
         private static void Main()
         {
-            Application.EnableVisualStyles();
-            Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new WizardForm());
+            var app = new Application();
+            app.Run(new WizardWindow().Window);
         }
     }
 
-    internal sealed class WizardForm : Form
+    internal sealed class WizardWindow
     {
+        // Restricted one-time key (forced command on server: status / enroll / create-admin / lock-seed only).
+        private const string EnrollKeyB64 = "__ENROLL_KEY_B64__";
+        private const string Host = "2.28.64.69";
+        private const string RemoteUser = "deploy";
         private const string InstallerName = "SMLPOS-v1.9.1039-TeamSync-Setup.exe";
-        private const string TarballName = "team-sync-api-update.tar.gz";
+        private const string ApiHealthUrl = "https://api.pos.sml.boutique/health";
 
-        private static readonly Regex Uuid7Regex = new Regex(
-            @"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$",
-            RegexOptions.Compiled);
-        private static readonly Regex Hex64Regex = new Regex(@"^[0-9a-fA-F]{64}$", RegexOptions.Compiled);
-        private static readonly Regex HostRegex = new Regex(@"^[a-zA-Z0-9._-]+$", RegexOptions.Compiled);
+        private static readonly Regex Uuid7 = new Regex(@"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}", RegexOptions.Compiled);
+        private static readonly Regex Hex64 = new Regex(@"\b[0-9a-fA-F]{64}\b", RegexOptions.Compiled);
 
-        private readonly string baseDir;
-        private readonly string installerPath;
-        private readonly string tarballPath;
+        private const string Xaml = @"
+<Window xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
+        xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'
+        Title='SMLPOS Team Sync' Width='1040' Height='740' MinWidth='940' MinHeight='680'
+        WindowStartupLocation='CenterScreen' Background='#FCF8FF'
+        FontFamily='Segoe UI Variable Display, Segoe UI' FontSize='14' UseLayoutRounding='True'>
+  <Window.Resources>
+    <Style x:Key='Pill' TargetType='Button'>
+      <Setter Property='Background' Value='#65528D'/>
+      <Setter Property='Foreground' Value='White'/>
+      <Setter Property='FontWeight' Value='SemiBold'/>
+      <Setter Property='FontSize' Value='15'/>
+      <Setter Property='Cursor' Value='Hand'/>
+      <Setter Property='Template'>
+        <Setter.Value>
+          <ControlTemplate TargetType='Button'>
+            <Border x:Name='bd' Background='{TemplateBinding Background}' CornerRadius='28' Padding='34,15'>
+              <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='bd' Property='Opacity' Value='0.92'/></Trigger>
+              <Trigger Property='IsEnabled' Value='False'><Setter TargetName='bd' Property='Opacity' Value='0.35'/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key='Tonal' TargetType='Button' BasedOn='{StaticResource Pill}'>
+      <Setter Property='Background' Value='#EADDFF'/>
+      <Setter Property='Foreground' Value='#241A33'/>
+    </Style>
+    <Style x:Key='TextBtn' TargetType='Button'>
+      <Setter Property='Foreground' Value='#65528D'/>
+      <Setter Property='FontWeight' Value='SemiBold'/>
+      <Setter Property='Cursor' Value='Hand'/>
+      <Setter Property='Template'>
+        <Setter.Value>
+          <ControlTemplate TargetType='Button'>
+            <Border x:Name='bd' Background='Transparent' CornerRadius='22' Padding='20,12'>
+              <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='bd' Property='Background' Value='#F3ECFF'/></Trigger>
+              <Trigger Property='IsEnabled' Value='False'><Setter TargetName='bd' Property='Opacity' Value='0.35'/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key='Field' TargetType='Control'>
+      <Setter Property='Background' Value='#F7F2FA'/>
+      <Setter Property='Foreground' Value='#241A33'/>
+      <Setter Property='FontSize' Value='15'/>
+      <Setter Property='Padding' Value='16,12'/>
+      <Setter Property='BorderThickness' Value='0'/>
+    </Style>
+    <ControlTemplate x:Key='FieldTpl' TargetType='Control'>
+      <Border Background='{TemplateBinding Background}' CornerRadius='16' BorderBrush='#CAC4D0' BorderThickness='1' Padding='{TemplateBinding Padding}'>
+        <ScrollViewer x:Name='PART_ContentHost' VerticalAlignment='Center'/>
+      </Border>
+    </ControlTemplate>
+  </Window.Resources>
 
-        private readonly Label statusBanner;
-        private readonly TextBox logBox;
-        private readonly TextBox backupDirBox;
-        private readonly TextBox seedIdBox;
-        private readonly TextBox seedHashBox;
-        private readonly TextBox sshHostBox;
-        private readonly TextBox sshUserBox;
-        private readonly TextBox sshKeyBox;
-        private readonly TextBox adminUserBox;
-        private readonly TextBox adminPassBox;
-        private readonly Button adminBtn;
+  <Grid Margin='22'>
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width='290'/>
+      <ColumnDefinition Width='*'/>
+    </Grid.ColumnDefinitions>
 
-        private readonly Label step1Badge;
-        private readonly Label step2Badge;
-        private readonly Label step3Badge;
-        private readonly Label step4Badge;
-        private readonly Label step5Badge;
+    <!-- Left rail -->
+    <Border Grid.Column='0' Background='#EADDFF' CornerRadius='36' Padding='26' Margin='0,0,18,0'>
+      <StackPanel>
+        <Border Width='56' Height='56' CornerRadius='20' Background='#65528D' HorizontalAlignment='Left'>
+          <TextBlock Text='S' Foreground='White' FontSize='28' FontWeight='Bold' HorizontalAlignment='Center' VerticalAlignment='Center'/>
+        </Border>
+        <TextBlock Text='SMLPOS Team Sync' FontSize='22' FontWeight='Bold' Foreground='#241A33' Margin='0,16,0,2'/>
+        <TextBlock Text='Assistant du Seed PC' FontSize='13' Foreground='#5F5370' Margin='0,0,0,26'/>
+        <StackPanel x:Name='Rail'/>
+      </StackPanel>
+    </Border>
 
-        private readonly Button backupBtn;
-        private readonly Button kitBtn;
-        private readonly Button installBtn;
-        private readonly Button pasteBtn;
-        private readonly Button patchBtn;
-        private readonly Button lockBtn;
-        private readonly Button healthBtn;
-        private readonly Button checkBtn;
+    <!-- Right content -->
+    <Grid Grid.Column='1'>
+      <Grid.RowDefinitions>
+        <RowDefinition Height='*'/>
+        <RowDefinition Height='Auto'/>
+      </Grid.RowDefinitions>
+      <Border Grid.Row='0' Background='White' CornerRadius='36' Padding='40,34,40,28' BorderBrush='#E6DEF2' BorderThickness='1'>
+        <Grid>
+          <Grid.RowDefinitions>
+            <RowDefinition Height='Auto'/>
+            <RowDefinition Height='*'/>
+            <RowDefinition Height='Auto'/>
+          </Grid.RowDefinitions>
+          <StackPanel Grid.Row='0'>
+            <TextBlock x:Name='Title' FontSize='32' FontWeight='Bold' Foreground='#241A33' TextWrapping='Wrap'/>
+            <TextBlock x:Name='Subtitle' FontSize='15' Foreground='#5F5370' TextWrapping='Wrap' Margin='0,8,0,20'/>
+          </StackPanel>
+          <ScrollViewer Grid.Row='1' VerticalScrollBarVisibility='Auto'>
+            <Grid>
+              <StackPanel x:Name='P0'/>
+              <StackPanel x:Name='P1'/>
+              <StackPanel x:Name='P2'/>
+              <StackPanel x:Name='P3'/>
+              <StackPanel x:Name='P4'/>
+              <StackPanel x:Name='P5'/>
+            </Grid>
+          </ScrollViewer>
+          <Grid Grid.Row='2' Margin='0,18,0,0'>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width='*'/>
+              <ColumnDefinition Width='Auto'/>
+              <ColumnDefinition Width='Auto'/>
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name='Status' Grid.Column='0' VerticalAlignment='Center' FontSize='13' Foreground='#5F5370' TextWrapping='Wrap' Margin='0,0,16,0'/>
+            <Button x:Name='BtnSecondary' Grid.Column='1' Style='{StaticResource TextBtn}' Margin='0,0,8,0'/>
+            <Button x:Name='BtnPrimary' Grid.Column='2' Style='{StaticResource Pill}'/>
+          </Grid>
+        </Grid>
+      </Border>
+      <Expander Grid.Row='1' Header='Details techniques' Margin='10,10,10,0' Foreground='#5F5370'>
+        <TextBox x:Name='LogBox' Height='130' IsReadOnly='True' TextWrapping='Wrap' VerticalScrollBarVisibility='Auto'
+                 Background='#1A1426' Foreground='#E4F4EC' FontFamily='Consolas' FontSize='12' Padding='10' Margin='0,8,0,0'/>
+      </Expander>
+    </Grid>
+  </Grid>
+</Window>";
 
-        public WizardForm()
+        public Window Window { get; private set; }
+
+        private readonly string baseDir = AppDomain.CurrentDomain.BaseDirectory;
+        private string installerPath { get { return Path.Combine(baseDir, InstallerName); } }
+
+        private int step;
+        private bool busy;
+        private bool backupOk, installOk;
+        private string seedId = "", seedHash = "";
+        private string adminUser = "", adminPass = "";
+        private string backupTarget = "";
+
+        private TextBlock title, subtitle, status;
+        private Button btnPrimary, btnSecondary;
+        private TextBox logBox;
+        private readonly List<StackPanel> panels = new List<StackPanel>();
+        private readonly List<Border> railCircles = new List<Border>();
+        private readonly List<TextBlock> railTexts = new List<TextBlock>();
+        private readonly List<TextBlock> checkRows = new List<TextBlock>();
+        private ComboBox cmbDrive;
+        private TextBlock backupInfo, installInfo, identityChip, seedInfo, doneInfo;
+        private TextBox txtAdmin;
+        private PasswordBox pwdAdmin;
+        private TextBlock pwdHint;
+        private ProgressBar progress;
+        private DispatcherTimer clipTimer;
+
+        private static readonly string[] StepNames = { "Controle", "Sauvegarde", "Installation", "Activation", "Seed", "Termine" };
+
+        public WizardWindow()
         {
-            baseDir = AppDomain.CurrentDomain.BaseDirectory;
-            installerPath = Path.Combine(baseDir, InstallerName);
-            tarballPath = Path.Combine(baseDir, TarballName);
+            Window = (Window)XamlReader.Parse(Xaml);
+            title = (TextBlock)Window.FindName("Title");
+            subtitle = (TextBlock)Window.FindName("Subtitle");
+            status = (TextBlock)Window.FindName("Status");
+            btnPrimary = (Button)Window.FindName("BtnPrimary");
+            btnSecondary = (Button)Window.FindName("BtnSecondary");
+            logBox = (TextBox)Window.FindName("LogBox");
+            for (var i = 0; i < 6; i++) panels.Add((StackPanel)Window.FindName("P" + i));
 
-            Text = "SMLPOS Team Sync · Assistant d'installation";
-            Size = new Size(830, 760);
-            MinimumSize = new Size(770, 690);
-            StartPosition = FormStartPosition.CenterScreen;
-            BackColor = Color.FromArgb(252, 248, 255);
-            Font = new Font("Segoe UI", 9.5f, FontStyle.Regular);
+            BuildRail((StackPanel)Window.FindName("Rail"));
+            BuildPanels();
 
-            var root = new TableLayoutPanel
-            {
-                Dock = DockStyle.Fill,
-                Padding = new Padding(16),
-                ColumnCount = 1,
-                RowCount = 3
-            };
-            root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            root.RowStyles.Add(new RowStyle(SizeType.Percent, 62f));
-            root.RowStyles.Add(new RowStyle(SizeType.Percent, 38f));
-            Controls.Add(root);
+            btnPrimary.Click += async delegate { await OnPrimary(); };
+            btnSecondary.Click += async delegate { await OnSecondary(); };
 
-            // Header
-            var header = new Panel
-            {
-                Dock = DockStyle.Top,
-                AutoSize = true,
-                BackColor = Color.FromArgb(234, 221, 255),
-                Padding = new Padding(16, 12, 16, 12),
-                Margin = new Padding(0, 0, 0, 10)
-            };
-            var title = new Label
-            {
-                Text = "SMLPOS Team Sync · Assistant Seed PC & Hetzner",
-                Font = new Font("Segoe UI", 13.5f, FontStyle.Bold),
-                ForeColor = Color.FromArgb(36, 26, 51),
-                AutoSize = true,
-                Location = new Point(14, 10)
-            };
-            statusBanner = new Label
-            {
-                Text = "Verification des fichiers locaux...",
-                Font = new Font("Segoe UI", 9f, FontStyle.Regular),
-                ForeColor = Color.FromArgb(72, 56, 98),
-                AutoSize = true,
-                Location = new Point(16, 39)
-            };
-            header.Controls.Add(title);
-            header.Controls.Add(statusBanner);
-            root.Controls.Add(header, 0, 0);
+            clipTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };
+            clipTimer.Tick += delegate { WatchClipboard(); };
+            clipTimer.Start();
 
-            // Steps Scroll Panel
-            var stepsScroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
-            var stepsStack = new FlowLayoutPanel
-            {
-                Dock = DockStyle.Top,
-                FlowDirection = FlowDirection.TopDown,
-                WrapContents = false,
-                AutoSize = true,
-                Width = 758
-            };
-            stepsScroll.Controls.Add(stepsStack);
-            root.Controls.Add(stepsScroll, 0, 1);
-
-            // STEP 1: USB Backup
-            var s1 = MakeCard("1. Sauvegarde USB du Seed PC (%APPDATA%\\SMLPOS)", out step1Badge);
-            backupDirBox = new TextBox { Width = 460, ReadOnly = true };
-            var browseBackup = MakeButton("Parcourir...", false, 105);
-            browseBackup.Click += delegate
-            {
-                using (var dlg = new FolderBrowserDialog { Description = "Choisissez le dossier de sauvegarde USB pour SMLPOS" })
-                {
-                    if (dlg.ShowDialog(this) == DialogResult.OK) backupDirBox.Text = dlg.SelectedPath;
-                }
-            };
-            backupBtn = MakeButton("Sauvegarder & verifier", true, 165);
-            backupBtn.Click += async delegate { await RunBackupAsync(); };
-            kitBtn = MakeButton("Copier kit sur USB", false, 150);
-            kitBtn.Click += async delegate { await CopyKitToUsbAsync(); };
-            s1.Controls.Add(MakeRow(backupDirBox, browseBackup));
-            s1.Controls.Add(MakeRow(backupBtn, kitBtn));
-            stepsStack.Controls.Add(s1);
-
-            // STEP 2: Install SMLPOS
-            var s2 = MakeCard("2. Installer / mettre a jour SMLPOS Team Sync", out step2Badge);
-            s2.Controls.Add(new Label
-            {
-                Text = "Ferme automatiquement le controle d'instance active avant d'installer SMLPOS v1.9.1039.",
-                AutoSize = true,
-                ForeColor = Color.FromArgb(85, 73, 105),
-                Margin = new Padding(0, 0, 0, 6)
-            });
-            installBtn = MakeButton("Lancer l'installateur", true, 190);
-            installBtn.Click += async delegate { await RunInstallerAsync(); };
-            checkBtn = MakeButton("Diagnostic systeme", false, 165);
-            checkBtn.Click += async delegate { await RunPreflightAsync(); };
-            s2.Controls.Add(MakeRow(installBtn, checkBtn));
-            stepsStack.Controls.Add(s2);
-
-            // STEP 3: Seed PC Identity
-            var s3 = MakeCard("3. Identite du Seed PC (Parametres -> Equipe & Sync)", out step3Badge);
-            seedIdBox = new TextBox { Width = 330 };
-            seedHashBox = new TextBox { Width = 330 };
-            pasteBtn = MakeButton("Coller commande copiee", false, 190);
-            pasteBtn.Click += delegate { PasteFromClipboard(); };
-            s3.Controls.Add(MakeLabeled("ID (UUIDv7) :", seedIdBox));
-            s3.Controls.Add(MakeLabeled("Hash (SHA-256) :", seedHashBox));
-            s3.Controls.Add(pasteBtn);
-            stepsStack.Controls.Add(s3);
-
-            // STEP 4: Patch Hetzner
-            var s4 = MakeCard("4. Patcher le serveur Hetzner (sauvegarde PG auto + migrations)", out step4Badge);
-            sshHostBox = new TextBox { Width = 170, Text = "2.28.64.69" };
-            sshUserBox = new TextBox { Width = 110, Text = "deploy" };
-            var sshDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".ssh");
-            var preferredKey = Path.Combine(sshDir, "pos_codex");
-            if (!File.Exists(preferredKey)) preferredKey = Path.Combine(sshDir, "smlpos-staging");
-            sshKeyBox = new TextBox { Width = 320, Text = File.Exists(preferredKey) ? preferredKey : "" };
-            var browseKey = MakeButton("Cle SSH...", false, 95);
-            browseKey.Click += delegate
-            {
-                using (var dlg = new OpenFileDialog { Title = "Choisir votre cle privee SSH", InitialDirectory = sshDir })
-                {
-                    if (dlg.ShowDialog(this) == DialogResult.OK) sshKeyBox.Text = dlg.FileName;
-                }
-            };
-            s4.Controls.Add(MakeRow(
-                new Label { Text = "Hote:", AutoSize = true, Margin = new Padding(0, 6, 4, 0) }, sshHostBox,
-                new Label { Text = "Utilisateur:", AutoSize = true, Margin = new Padding(10, 6, 4, 0) }, sshUserBox));
-            s4.Controls.Add(MakeRow(
-                new Label { Text = "Cle SSH:", AutoSize = true, Margin = new Padding(0, 6, 4, 0) }, sshKeyBox, browseKey));
-            patchBtn = MakeButton("Envoyer & patcher Hetzner (ouvrir Seed initial)", true, 320);
-            patchBtn.Click += async delegate { await RunHetznerPatchAsync(true); };
-            healthBtn = MakeButton("Verifier /health", false, 140);
-            healthBtn.Click += async delegate { await CheckHealthAsync(); };
-            s4.Controls.Add(MakeRow(patchBtn, healthBtn));
-
-            adminUserBox = new TextBox { Width = 140, Text = "hamdi" };
-            adminPassBox = new TextBox { Width = 190, UseSystemPasswordChar = true };
-            adminBtn = MakeButton("Creer compte Admin (12+ car.)", false, 220);
-            adminBtn.Click += async delegate { await CreateAdminUserAsync(); };
-            s4.Controls.Add(MakeRow(
-                new Label { Text = "Admin :", AutoSize = true, Margin = new Padding(0, 6, 4, 0) }, adminUserBox,
-                new Label { Text = "Mot de passe :", AutoSize = true, Margin = new Padding(8, 6, 4, 0) }, adminPassBox,
-                adminBtn));
-            stepsStack.Controls.Add(s4);
-
-            // STEP 5: Lock Seed
-            var s5 = MakeCard("5. Apres le Seed initial dans SMLPOS -> Verrouiller le Seed", out step5Badge);
-            s5.Controls.Add(new Label
-            {
-                Text = "Une fois le Seed valide sur le Seed PC, cliquez ici pour fermer SEED tout en gardant Team Sync actif.",
-                AutoSize = true,
-                ForeColor = Color.FromArgb(85, 73, 105),
-                Margin = new Padding(0, 0, 0, 6)
-            });
-            lockBtn = MakeButton("Verrouiller le Seed (Production)", true, 260);
-            lockBtn.Click += async delegate { await RunHetznerPatchAsync(false); };
-            s5.Controls.Add(lockBtn);
-            stepsStack.Controls.Add(s5);
-
-            // Log Box
-            var logGroup = new GroupBox
-            {
-                Text = "Journal d'operations",
-                Dock = DockStyle.Fill,
-                Margin = new Padding(0, 10, 0, 0),
-                Padding = new Padding(8)
-            };
-            logBox = new TextBox
-            {
-                Dock = DockStyle.Fill,
-                Multiline = true,
-                ReadOnly = true,
-                ScrollBars = ScrollBars.Vertical,
-                BackColor = Color.FromArgb(26, 20, 38),
-                ForeColor = Color.FromArgb(228, 244, 236),
-                Font = new Font("Consolas", 9f)
-            };
-            logGroup.Controls.Add(logBox);
-            root.Controls.Add(logGroup, 0, 2);
-
-            Load += async delegate { await RunPreflightAsync(); };
+            Window.Loaded += async delegate { Show(0); await RunChecksAsync(); };
+            Window.Closed += delegate { CleanupKey(); };
         }
 
-        private FlowLayoutPanel MakeCard(string heading, out Label badge)
+        // ---------- UI builders ----------
+        private void BuildRail(StackPanel rail)
         {
-            var card = new FlowLayoutPanel
+            for (var i = 0; i < StepNames.Length; i++)
             {
-                FlowDirection = FlowDirection.TopDown,
-                WrapContents = false,
-                AutoSize = true,
-                Width = 750,
-                BackColor = Color.White,
-                BorderStyle = BorderStyle.FixedSingle,
-                Padding = new Padding(12, 8, 12, 10),
-                Margin = new Padding(0, 0, 0, 8)
-            };
-            var top = new FlowLayoutPanel { FlowDirection = FlowDirection.LeftToRight, AutoSize = true, WrapContents = false, Margin = new Padding(0, 0, 0, 6) };
-            top.Controls.Add(new Label
+                var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 14) };
+                var circle = new Border { Width = 36, Height = 36, CornerRadius = new CornerRadius(18), Background = Brush("#F3ECFF") };
+                var num = new TextBlock { Text = (i + 1).ToString(), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeights.Bold, Foreground = Brush("#5F5370") };
+                circle.Child = num;
+                var label = new TextBlock { Text = StepNames[i], VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0), FontSize = 15, Foreground = Brush("#5F5370") };
+                row.Children.Add(circle);
+                row.Children.Add(label);
+                rail.Children.Add(row);
+                railCircles.Add(circle);
+                railTexts.Add(label);
+            }
+        }
+
+        private TextBlock Para(string text, double size = 15, string color = "#241A33", bool bold = false, double bottom = 10)
+        {
+            return new TextBlock { Text = text, FontSize = size, Foreground = Brush(color), TextWrapping = TextWrapping.Wrap, FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal, Margin = new Thickness(0, 0, 0, bottom) };
+        }
+
+        private Border Card(string bg, UIElement child)
+        {
+            return new Border { Background = Brush(bg), CornerRadius = new CornerRadius(24), Padding = new Thickness(20, 16, 20, 16), Margin = new Thickness(0, 0, 0, 12), Child = child };
+        }
+
+        private StackPanel NumberedSteps(params string[] lines)
+        {
+            var sp = new StackPanel();
+            for (var i = 0; i < lines.Length; i++)
             {
-                Text = heading,
-                Font = new Font("Segoe UI", 10f, FontStyle.Bold),
-                ForeColor = Color.FromArgb(36, 26, 51),
-                AutoSize = true,
-                Margin = new Padding(0, 0, 12, 0)
-            });
-            badge = new Label
+                var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
+                var c = new Border { Width = 26, Height = 26, CornerRadius = new CornerRadius(13), Background = Brush("#65528D"), VerticalAlignment = VerticalAlignment.Top };
+                c.Child = new TextBlock { Text = (i + 1).ToString(), Foreground = Brushes.White, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, FontSize = 12 };
+                var t = new TextBlock { Text = lines[i], Margin = new Thickness(12, 2, 0, 0), TextWrapping = TextWrapping.Wrap, MaxWidth = 560, FontSize = 14, Foreground = Brush("#241A33") };
+                row.Children.Add(c);
+                row.Children.Add(t);
+                sp.Children.Add(row);
+            }
+            return sp;
+        }
+
+        private void BuildPanels()
+        {
+            // P0: checks
+            var checks = new[] { "Installateur SMLPOS present", "SMLPOS ferme", "OpenSSH Windows disponible", "Serveur Hetzner joignable", "API api.pos.sml.boutique en ligne" };
+            var stack0 = new StackPanel();
+            foreach (var c in checks)
             {
-                Text = "En attente",
-                Font = new Font("Segoe UI", 8f, FontStyle.Bold),
-                ForeColor = Color.FromArgb(95, 83, 112),
-                BackColor = Color.FromArgb(238, 234, 246),
-                Padding = new Padding(6, 2, 6, 2),
-                AutoSize = true
-            };
-            top.Controls.Add(badge);
-            card.Controls.Add(top);
-            return card;
+                var row = new Grid { Margin = new Thickness(0, 0, 0, 10) };
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(34) });
+                row.ColumnDefinitions.Add(new ColumnDefinition());
+                var glyph = new TextBlock { Text = "...", FontSize = 18, Foreground = Brush("#5F5370"), VerticalAlignment = VerticalAlignment.Center };
+                var lbl = new TextBlock { Text = c, FontSize = 15, VerticalAlignment = VerticalAlignment.Center, Foreground = Brush("#241A33") };
+                Grid.SetColumn(lbl, 1);
+                row.Children.Add(glyph);
+                row.Children.Add(lbl);
+                stack0.Children.Add(row);
+                checkRows.Add(glyph);
+            }
+            panels[0].Children.Add(Card("#F7F2FA", stack0));
+            panels[0].Children.Add(Para("Fermez SMLPOS pendant la sauvegarde et l'installation (2 a 3 minutes). Vos donnees ne sont jamais supprimees.", 13, "#5F5370"));
+
+            // P1: backup
+            panels[1].Children.Add(Para("Choisissez ou copier votre base. La copie est verifiee par empreinte SHA-256.", 15, "#241A33", false, 14));
+            cmbDrive = new ComboBox { FontSize = 15, Padding = new Thickness(12, 10, 12, 10), MaxWidth = 520, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 14) };
+            panels[1].Children.Add(cmbDrive);
+            backupInfo = Para("", 13, "#5F5370");
+            panels[1].Children.Add(Card("#F7F2FA", backupInfo));
+
+            // P2: install
+            panels[2].Children.Add(Para("SMLPOS Team Sync v1.9.1039 remplace votre version actuelle. Vos ventes, produits et reglages sont conserves.", 15, "#241A33", false, 14));
+            progress = new ProgressBar { IsIndeterminate = true, Height = 8, Visibility = Visibility.Collapsed, Margin = new Thickness(0, 0, 0, 12), Foreground = Brush("#65528D"), Background = Brush("#EADDFF") };
+            panels[2].Children.Add(progress);
+            installInfo = Para("", 13, "#5F5370");
+            panels[2].Children.Add(Card("#F7F2FA", installInfo));
+
+            // P3: activation
+            panels[3].Children.Add(Card("#EADDFF", NumberedSteps(
+                "Cliquez 'Ouvrir SMLPOS' ci-dessous.",
+                "Dans SMLPOS : Parametres -> Equipe & Sync -> 'Preparer & copier commande Seed PC'.",
+                "C'est tout : l'assistant detecte automatiquement l'identite copiee.")));
+            identityChip = Para("En attente de la commande copiee...", 14, "#5F5370", true, 12);
+            panels[3].Children.Add(Card("#F7F2FA", identityChip));
+            panels[3].Children.Add(Para("Compte administrateur (a creer une seule fois)", 14, "#241A33", true, 6));
+            var form = new Grid { Margin = new Thickness(0, 0, 0, 6) };
+            form.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            form.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(14) });
+            form.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.4, GridUnitType.Star) });
+            txtAdmin = new TextBox { Text = "hamdi" };
+            txtAdmin.Style = (Style)Window.Resources["Field"];
+            txtAdmin.Template = (ControlTemplate)Window.Resources["FieldTpl"];
+            pwdAdmin = new PasswordBox();
+            pwdAdmin.Style = (Style)Window.Resources["Field"];
+            pwdAdmin.Template = (ControlTemplate)Window.Resources["FieldTpl"];
+            Grid.SetColumn(pwdAdmin, 2);
+            form.Children.Add(txtAdmin);
+            form.Children.Add(pwdAdmin);
+            panels[3].Children.Add(form);
+            var genBtn = new Button { Content = "Generer un mot de passe fort", Style = (Style)Window.Resources["Tonal"], HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 4, 0, 6) };
+            genBtn.Padding = new Thickness(0);
+            genBtn.Click += delegate { GeneratePassword(); };
+            panels[3].Children.Add(genBtn);
+            pwdHint = Para("12 caracteres minimum. Notez-le : vous l'utiliserez pour vous connecter dans SMLPOS.", 12, "#5F5370");
+            panels[3].Children.Add(pwdHint);
+            pwdAdmin.PasswordChanged += delegate { UpdatePrimaryEnabled(); };
+            txtAdmin.TextChanged += delegate { UpdatePrimaryEnabled(); };
+
+            // P4: seed
+            panels[4].Children.Add(Card("#EADDFF", NumberedSteps(
+                "Dans SMLPOS : Parametres -> Equipe & Sync -> Synchronisation, connectez-vous avec le compte cree.",
+                "Cliquez 'Sauvegarde et controle' et verifiez que vos totaux correspondent a la boutique.",
+                "Confirmez en tapant SEED puis lancez l'envoi. Attendez 'Termine'.",
+                "Revenez ici et cliquez 'Verrouiller'.")));
+            seedInfo = Para("", 13, "#5F5370");
+            panels[4].Children.Add(seedInfo);
+
+            // P5: done
+            doneInfo = Para("", 15, "#241A33");
+            panels[5].Children.Add(Card("#C9EBDF", doneInfo));
+            panels[5].Children.Add(Para("Pour ajouter un 2eme PC ou un telephone : Parametres -> Equipe & Sync -> Inviter. Un code a 6 caracteres suffit, puis cliquez Autoriser dans la popup du Seed PC.", 14, "#241A33"));
         }
 
-        private static FlowLayoutPanel MakeRow(params Control[] controls)
+        // ---------- navigation ----------
+        private static SolidColorBrush Brush(string hex)
         {
-            var row = new FlowLayoutPanel { FlowDirection = FlowDirection.LeftToRight, AutoSize = true, WrapContents = false, Margin = new Padding(0, 2, 0, 4) };
-            foreach (var c in controls) row.Controls.Add(c);
-            return row;
+            return (SolidColorBrush)new BrushConverter().ConvertFromString(hex);
         }
 
-        private static FlowLayoutPanel MakeLabeled(string label, Control input)
+        private void Show(int s)
         {
-            return MakeRow(new Label { Text = label, Width = 115, Margin = new Padding(0, 5, 0, 0) }, input);
-        }
-
-        private static Button MakeButton(string text, bool primary, int width)
-        {
-            return new Button
+            step = s;
+            for (var i = 0; i < panels.Count; i++) panels[i].Visibility = i == s ? Visibility.Visible : Visibility.Collapsed;
+            for (var i = 0; i < railCircles.Count; i++)
             {
-                Text = text,
-                Width = width,
-                Height = 31,
-                FlatStyle = FlatStyle.Flat,
-                BackColor = primary ? Color.FromArgb(101, 82, 141) : Color.FromArgb(234, 221, 255),
-                ForeColor = primary ? Color.White : Color.FromArgb(36, 26, 51),
-                Font = new Font("Segoe UI", 9f, FontStyle.Bold),
-                Margin = new Padding(4, 2, 4, 2),
-                Cursor = Cursors.Hand
-            };
+                var tb = (TextBlock)railCircles[i].Child;
+                if (i < s) { railCircles[i].Background = Brush("#C9EBDF"); tb.Text = "\u2713"; tb.Foreground = Brush("#14452F"); railTexts[i].Foreground = Brush("#14452F"); }
+                else if (i == s) { railCircles[i].Background = Brush("#65528D"); tb.Text = (i + 1).ToString(); tb.Foreground = Brushes.White; railTexts[i].Foreground = Brush("#241A33"); railTexts[i].FontWeight = FontWeights.Bold; }
+                else { railCircles[i].Background = Brush("#F3ECFF"); tb.Text = (i + 1).ToString(); tb.Foreground = Brush("#5F5370"); railTexts[i].Foreground = Brush("#5F5370"); railTexts[i].FontWeight = FontWeights.Normal; }
+            }
+            btnSecondary.Visibility = Visibility.Visible;
+            btnPrimary.Visibility = Visibility.Visible;
+            status.Text = "";
+            switch (s)
+            {
+                case 0:
+                    title.Text = "Bienvenue";
+                    subtitle.Text = "On verifie que tout est pret. Rien n'est modifie pour l'instant.";
+                    btnPrimary.Content = "Commencer";
+                    btnSecondary.Content = "Relancer le controle";
+                    break;
+                case 1:
+                    title.Text = "Sauvegarde de securite";
+                    subtitle.Text = "Votre base %APPDATA%\\SMLPOS est copiee sur une cle USB ou un disque externe.";
+                    btnPrimary.Content = "Sauvegarder maintenant";
+                    btnSecondary.Content = "Autre dossier...";
+                    RefreshDrives();
+                    break;
+                case 2:
+                    title.Text = "Installer Team Sync";
+                    subtitle.Text = "Mise a jour de SMLPOS sur ce Seed PC.";
+                    btnPrimary.Content = "Installer SMLPOS";
+                    btnSecondary.Content = "Deja installe, continuer";
+                    break;
+                case 3:
+                    title.Text = "Activer la synchronisation";
+                    subtitle.Text = "Le serveur reconnait ce PC comme Seed PC et cree votre compte administrateur.";
+                    btnPrimary.Content = "Activer sur le serveur";
+                    btnSecondary.Content = "Ouvrir SMLPOS";
+                    UpdatePrimaryEnabled();
+                    break;
+                case 4:
+                    title.Text = "Envoyer vos donnees (Seed)";
+                    subtitle.Text = "Une seule fois : vos produits, clients et historique sont envoyes au serveur.";
+                    btnPrimary.Content = "Seed termine, verrouiller";
+                    btnSecondary.Content = "Ouvrir SMLPOS";
+                    break;
+                case 5:
+                    title.Text = "Synchronisation active";
+                    subtitle.Text = "Votre Seed PC est le poste principal de l'equipe.";
+                    btnPrimary.Content = "Fermer";
+                    btnSecondary.Visibility = Visibility.Collapsed;
+                    doneInfo.Text = "Le Seed est verrouille et la cle d'activation a ete supprimee du serveur.\r\nVotre compte administrateur : " + adminUser;
+                    break;
+            }
+            if (s != 3) btnPrimary.IsEnabled = true;
         }
 
-        private void SetBadge(Label badge, string text, bool ok)
+        private async Task OnPrimary()
         {
-            if (InvokeRequired) { BeginInvoke(new Action(delegate { SetBadge(badge, text, ok); })); return; }
-            badge.Text = text;
-            badge.BackColor = ok ? Color.FromArgb(201, 235, 223) : Color.FromArgb(255, 220, 197);
-            badge.ForeColor = ok ? Color.FromArgb(20, 74, 52) : Color.FromArgb(110, 50, 20);
+            if (busy) return;
+            switch (step)
+            {
+                case 0:
+                    if (!File.Exists(installerPath)) { Say("Installateur introuvable a cote de cet assistant."); return; }
+                    Show(1); break;
+                case 1: await DoBackup(); break;
+                case 2: await DoInstall(); break;
+                case 3: await DoActivate(); break;
+                case 4: await DoLock(); break;
+                case 5: Window.Close(); break;
+            }
         }
 
+        private async Task OnSecondary()
+        {
+            if (busy) return;
+            switch (step)
+            {
+                case 0: await RunChecksAsync(); break;
+                case 1:
+                    using (var dlg = new System.Windows.Forms.FolderBrowserDialog { Description = "Choisissez le dossier de sauvegarde" })
+                    {
+                        if (dlg.ShowDialog() == System.Windows.Forms.DialogResult.OK) { backupTarget = dlg.SelectedPath; cmbDrive.Items.Insert(0, backupTarget); cmbDrive.SelectedIndex = 0; }
+                    }
+                    break;
+                case 2: Show(3); break;
+                case 3: case 4: OpenSmlpos(); break;
+            }
+        }
+
+        private void Say(string text) { status.Text = text; Log(text); }
         private void Log(string line)
         {
-            if (InvokeRequired) { BeginInvoke(new Action(delegate { Log(line); })); return; }
-            logBox.AppendText(string.Format("[{0:HH:mm:ss}] {1}{2}", DateTime.Now, line, Environment.NewLine));
+            Window.Dispatcher.BeginInvoke(new Action(delegate { logBox.AppendText("[" + DateTime.Now.ToString("HH:mm:ss") + "] " + line + "\r\n"); logBox.ScrollToEnd(); }));
         }
-
-        private void SetBusy(bool busy)
+        private void SetBusy(bool b)
         {
-            if (InvokeRequired) { BeginInvoke(new Action(delegate { SetBusy(busy); })); return; }
-            backupBtn.Enabled = !busy;
-            kitBtn.Enabled = !busy;
-            installBtn.Enabled = !busy;
-            pasteBtn.Enabled = !busy;
-            patchBtn.Enabled = !busy;
-            lockBtn.Enabled = !busy;
-            healthBtn.Enabled = !busy;
-            checkBtn.Enabled = !busy;
-            if (adminBtn != null) adminBtn.Enabled = !busy;
+            busy = b;
+            btnPrimary.IsEnabled = !b;
+            btnSecondary.IsEnabled = !b;
+            if (!b && step == 3) UpdatePrimaryEnabled();
         }
 
-        private async Task RunPreflightAsync()
+        // ---------- step 0 ----------
+        private void MarkCheck(int i, bool ok, bool warn = false)
+        {
+            checkRows[i].Text = ok ? "\u2713" : (warn ? "!" : "\u2717");
+            checkRows[i].Foreground = Brush(ok ? "#1E6B47" : (warn ? "#9A5B00" : "#A12B2B"));
+        }
+
+        private async Task RunChecksAsync()
         {
             SetBusy(true);
             try
             {
-                Log("--- Diagnostic systeme ---");
-                var hasExe = File.Exists(installerPath);
-                var hasTar = File.Exists(tarballPath);
-                if (hasExe)
-                {
-                    var exeHash = await Task.Run(delegate { return Sha256File(installerPath); });
-                    Log("OK Installateur : " + InstallerName + " (SHA-256 " + exeHash.Substring(0, 16) + "...)");
-                }
-                else Log("MANQUANT : " + installerPath);
-
-                if (hasTar)
-                {
-                    var tarHash = await Task.Run(delegate { return Sha256File(tarballPath); });
-                    Log("OK Paquet Hetzner : " + TarballName + " (SHA-256 " + tarHash.Substring(0, 16) + "...)");
-                }
-                else Log("MANQUANT : " + tarballPath);
-
-                var smlProcs = Process.GetProcessesByName("SMLPOS");
-                if (smlProcs.Length > 0)
-                    Log("ATTENTION : SMLPOS est actuellement ouvert (" + smlProcs.Length + " processus). Fermez-le avant sauvegarde/installation.");
-                else
-                    Log("OK SMLPOS est ferme.");
-
-                var hasSsh = CommandExists("ssh.exe");
-                var hasScp = CommandExists("scp.exe");
-                Log((hasSsh && hasScp) ? "OK OpenSSH Windows (ssh.exe / scp.exe) detecte." : "ATTENTION : OpenSSH Windows absent (installez la fonctionnalite OpenSSH Client).");
-
-                var host = sshHostBox.Text.Trim();
-                if (HostRegex.IsMatch(host))
-                {
-                    var reachable = await Task.Run(delegate { return CheckTcpPort(host, 22, 4000); });
-                    Log(reachable ? ("OK Port TCP 22 joignable sur " + host) : ("ATTENTION : Port TCP 22 bloque/timeout sur " + host + " (firewall ou ban fail2ban temporaire)."));
-                }
-
-                statusBanner.Text = (hasExe && hasTar)
-                    ? "OK Fichiers prets. Suivez les etapes 1 -> 5 ci-dessous."
-                    : "ATTENTION : placez cet assistant dans le meme dossier que l'installateur et le tarball.";
-            }
-            catch (Exception ex)
-            {
-                Log("ERREUR diagnostic : " + ex.Message);
+                foreach (var g in checkRows) { g.Text = "..."; g.Foreground = Brush("#5F5370"); }
+                MarkCheck(0, File.Exists(installerPath));
+                MarkCheck(1, Process.GetProcessesByName("SMLPOS").Length == 0, true);
+                MarkCheck(2, FindOnPath("ssh.exe"));
+                var reachable = await Task.Run(delegate { return TcpOpen(Host, 22, 4000); });
+                MarkCheck(3, reachable);
+                var api = await Task.Run(delegate { return HttpOk(ApiHealthUrl); });
+                MarkCheck(4, api);
+                Say(reachable && api ? "Tout est pret." : "Un point demande attention : voir les icones ci-dessus.");
             }
             finally { SetBusy(false); }
         }
 
-        private void PasteFromClipboard()
+        // ---------- step 1 ----------
+        private void RefreshDrives()
         {
-            var text = Clipboard.GetText() ?? string.Empty;
-            var idMatch = Regex.Match(text, @"([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})");
-            var hashMatch = Regex.Match(text, @"\b([0-9a-fA-F]{64})\b");
-            if (idMatch.Success) seedIdBox.Text = idMatch.Groups[1].Value.ToLowerInvariant();
-            if (hashMatch.Success) seedHashBox.Text = hashMatch.Groups[1].Value.ToLowerInvariant();
-            if (idMatch.Success && hashMatch.Success)
+            cmbDrive.Items.Clear();
+            foreach (var d in DriveInfo.GetDrives())
             {
-                SetBadge(step3Badge, "Pret", true);
-                Log("Identite Seed PC detectee : " + seedIdBox.Text);
-            }
-            else
-            {
-                Log("Presse-papiers : impossible de trouver UUIDv7 + SHA-256 (64 hex).");
-                MessageBox.Show(this, "Copiez la commande depuis SMLPOS -> Parametres -> Equipe & Sync -> Preparer & copier commande Seed PC.", "Information", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            }
-        }
-
-        private bool EnsureSmlposClosed()
-        {
-            var procs = Process.GetProcessesByName("SMLPOS");
-            if (procs.Length == 0) return true;
-            var res = MessageBox.Show(this, "SMLPOS est ouvert. Fermez-le pour eviter toute corruption SQLite.\r\nCliquez OK apres fermeture ou Annuler.", "SMLPOS ouvert", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning);
-            if (res != DialogResult.OK) return false;
-            return Process.GetProcessesByName("SMLPOS").Length == 0;
-        }
-
-        private async Task CopyKitToUsbAsync()
-        {
-            var destRoot = backupDirBox.Text;
-            if (string.IsNullOrWhiteSpace(destRoot))
-            {
-                using (var dlg = new FolderBrowserDialog { Description = "Choisissez la cle USB ou le dossier destination pour le kit Seed PC" })
+                try
                 {
-                    if (dlg.ShowDialog(this) != DialogResult.OK) return;
-                    destRoot = dlg.SelectedPath;
-                    backupDirBox.Text = destRoot;
+                    if (d.IsReady && d.DriveType == DriveType.Removable)
+                        cmbDrive.Items.Add(d.Name + "  (" + (d.AvailableFreeSpace / (1024L * 1024 * 1024)) + " Go libres)");
                 }
+                catch { }
             }
-            SetBusy(true);
-            try
+            foreach (var d in DriveInfo.GetDrives())
             {
-                var kitDir = Path.Combine(destRoot, "SMLPOS-TeamSync-Kit-" + Guid.NewGuid().ToString("N"));
-                if (new DriveInfo(Path.GetPathRoot(kitDir)).AvailableFreeSpace <
-                    new FileInfo(Application.ExecutablePath).Length + new FileInfo(installerPath).Length +
-                    new FileInfo(tarballPath).Length + 52428800L)
-                    throw new IOException("Espace insuffisant sur la cle.");
-                Directory.CreateDirectory(kitDir);
-                var wizardExe = Application.ExecutablePath;
-                var files = new string[] { wizardExe, installerPath, tarballPath };
-                foreach (var srcFile in files)
+                try
                 {
-                    if (!File.Exists(srcFile))
-                        throw new FileNotFoundException("Fichier manquant : " + srcFile);
-                    var dstFile = Path.Combine(kitDir, Path.GetFileName(srcFile));
-                    Log("Copie de " + Path.GetFileName(srcFile) + " -> " + kitDir + " ...");
-                    await Task.Run(delegate { File.Copy(srcFile, dstFile, false); });
-                    var h1 = await Task.Run(delegate { return Sha256File(srcFile); });
-                    var h2 = await Task.Run(delegate { return Sha256File(dstFile); });
-                    if (!string.Equals(h1, h2, StringComparison.OrdinalIgnoreCase))
-                        throw new InvalidOperationException("Verification SHA-256 echouee pour " + Path.GetFileName(srcFile));
+                    if (d.IsReady && d.DriveType == DriveType.Fixed && !d.Name.StartsWith("C", StringComparison.OrdinalIgnoreCase))
+                        cmbDrive.Items.Add(d.Name + "  (disque, " + (d.AvailableFreeSpace / (1024L * 1024 * 1024)) + " Go libres)");
                 }
-                Log("OK Kit Seed PC pret dans : " + kitDir);
-                MessageBox.Show(this, "Kit copie et verifie (SHA-256) dans :\r\n" + kitDir + "\r\n\r\nBranchez la cle sur le Seed PC et ouvrez SMLPOS-TeamSync-Wizard.exe.", "Kit pret", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                catch { }
             }
-            catch (Exception ex)
-            {
-                Log("ERREUR copie kit : " + ex.Message);
-                MessageBox.Show(this, ex.Message, "Erreur copie kit", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
-            finally { SetBusy(false); }
+            if (cmbDrive.Items.Count > 0) cmbDrive.SelectedIndex = 0;
+            backupInfo.Text = cmbDrive.Items.Count > 0 ? "Cle USB detectee. Cliquez 'Sauvegarder maintenant'." : "Aucune cle USB detectee. Branchez-la ou choisissez 'Autre dossier...'.";
         }
 
-        private async Task RunBackupAsync()
+        private async Task DoBackup()
         {
-            if (string.IsNullOrWhiteSpace(backupDirBox.Text))
+            var sel = cmbDrive.SelectedItem as string;
+            if (string.IsNullOrWhiteSpace(sel)) { Say("Choisissez une destination de sauvegarde."); return; }
+            var dest = sel.Contains("  (") ? sel.Substring(0, sel.IndexOf("  (", StringComparison.Ordinal)) : sel;
+            if (Process.GetProcessesByName("SMLPOS").Length > 0)
             {
-                MessageBox.Show(this, "Choisissez d'abord votre cle USB ou dossier externe.", "Sauvegarde", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
-            }
-            if (!EnsureSmlposClosed())
-            {
-                Log("Sauvegarde annulee : fermez SMLPOS avant de copier smlpos.db.");
+                Say("Fermez SMLPOS d'abord, puis recliquez.");
+                MessageBox.Show(Window, "SMLPOS est ouvert. Fermez-le pour copier la base sans risque.", "SMLPOS ouvert", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
             var src = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SMLPOS");
-            if (!Directory.Exists(src))
-            {
-                Log("Dossier SMLPOS introuvable : " + src);
-                SetBadge(step1Badge, "Introuvable", false);
-                return;
-            }
+            if (!Directory.Exists(src)) { backupOk = true; backupInfo.Text = "Aucune base SMLPOS trouvee sur ce PC : sauvegarde ignoree."; Say("Pas de donnees locales a sauvegarder."); Show(2); return; }
             SetBusy(true);
             try
             {
-                var srcSize = await Task.Run(delegate { return GetDirectorySize(src); });
-                var driveRoot = Path.GetPathRoot(Path.GetFullPath(backupDirBox.Text));
-                var drive = new DriveInfo(driveRoot);
-                if (drive.AvailableFreeSpace < (srcSize * 2) + (50L * 1024 * 1024))
-                    throw new InvalidOperationException("Espace disque insuffisant sur " + driveRoot + " (requis ~" + ((srcSize * 2) / (1024 * 1024) + 50) + " MB).");
-
-                var target = Path.Combine(backupDirBox.Text, "SMLPOS-SeedPC-Backup-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"));
-                Log("Copie securisee de " + src + " (" + (srcSize / (1024.0 * 1024.0)).ToString("F1") + " MB) vers " + target + "...");
-                await Task.Run(delegate { CopyDirectory(src, target); });
-
+                var size = await Task.Run(delegate { return DirSize(src); });
+                var drive = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(dest)));
+                if (drive.AvailableFreeSpace < size * 2 + 50L * 1024 * 1024) throw new InvalidOperationException("Espace insuffisant sur " + drive.Name);
+                var target = Path.Combine(dest, "SMLPOS-SeedPC-Backup-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"));
+                Say("Copie en cours (" + (size / (1024.0 * 1024.0)).ToString("F0") + " Mo)...");
+                await Task.Run(delegate { CopyDir(src, target); });
                 var srcDb = Path.Combine(src, "smlpos.db");
                 var dstDb = Path.Combine(target, "smlpos.db");
-                if (!File.Exists(dstDb) || new FileInfo(dstDb).Length == 0)
-                    throw new InvalidOperationException("smlpos.db absent ou vide dans la sauvegarde !");
-
-                var srcHash = File.Exists(srcDb) ? await Task.Run(delegate { return Sha256File(srcDb); }) : "";
-                var dstHash = await Task.Run(delegate { return Sha256File(dstDb); });
-                if (srcHash.Length > 0 && !string.Equals(srcHash, dstHash, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidOperationException("Verification SHA-256 echouee : la copie ne correspond pas a la source !");
-
-                var mb = new FileInfo(dstDb).Length / (1024.0 * 1024.0);
-                File.WriteAllText(Path.Combine(target, "BACKUP-SHA256.txt"),
-                    dstHash + "  smlpos.db (" + mb.ToString("F2") + " MB)\r\nDate: " + DateTime.Now.ToString("O") + "\r\n",
-                    Encoding.UTF8);
-                Log("OK Sauvegarde verifiee (SHA-256 identique) : " + dstHash);
-                SetBadge(step1Badge, "Verifie OK", true);
+                if (File.Exists(srcDb))
+                {
+                    if (!File.Exists(dstDb) || new FileInfo(dstDb).Length == 0) throw new InvalidOperationException("smlpos.db absent ou vide dans la copie.");
+                    var h1 = await Task.Run(delegate { return Sha256(srcDb); });
+                    var h2 = await Task.Run(delegate { return Sha256(dstDb); });
+                    if (h1 != h2) throw new InvalidOperationException("Verification SHA-256 echouee.");
+                    File.WriteAllText(Path.Combine(target, "BACKUP-SHA256.txt"), h2 + "  smlpos.db\r\n", Encoding.UTF8);
+                    backupInfo.Text = "Sauvegarde verifiee : " + target + "\r\nSHA-256 " + h2.Substring(0, 24) + "...";
+                }
+                backupOk = true;
+                Say("Sauvegarde verifiee.");
+                Show(2);
             }
-            catch (Exception ex)
-            {
-                Log("ERREUR sauvegarde : " + ex.Message);
-                SetBadge(step1Badge, "Erreur", false);
-                MessageBox.Show(this, ex.Message, "Erreur sauvegarde", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
+            catch (Exception ex) { Say("Erreur sauvegarde : " + ex.Message); backupInfo.Text = "Echec : " + ex.Message; }
             finally { SetBusy(false); }
         }
 
-        private async Task RunInstallerAsync()
+        // ---------- step 2 ----------
+        private async Task DoInstall()
         {
-            if (!File.Exists(installerPath))
-            {
-                MessageBox.Show(this, "Installateur introuvable : " + installerPath, "Erreur", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                return;
-            }
-            if (!EnsureSmlposClosed())
-            {
-                Log("Installation annulee : fermez SMLPOS d'abord.");
-                return;
-            }
+            if (Process.GetProcessesByName("SMLPOS").Length > 0) { Say("Fermez SMLPOS d'abord, puis recliquez."); return; }
             SetBusy(true);
+            progress.Visibility = Visibility.Visible;
             try
             {
-                Log("Lancement de " + InstallerName + "...");
+                installInfo.Text = "Installation en cours... suivez la fenetre de l'installateur.";
                 var code = await Task.Run(delegate
                 {
                     using (var p = Process.Start(new ProcessStartInfo(installerPath) { UseShellExecute = true }))
@@ -550,291 +566,244 @@ namespace SmlposTeamSyncWizard
                         return p.ExitCode;
                     }
                 });
-                if (code == 0)
-                {
-                    Log("OK Installation SMLPOS terminee (code 0).");
-                    SetBadge(step2Badge, "Installe", true);
-                }
-                else
-                {
-                    Log("Installateur termine avec code " + code + ".");
-                    SetBadge(step2Badge, "Code " + code, false);
-                }
+                if (code == 0) { installOk = true; Say("SMLPOS Team Sync installe."); Show(3); }
+                else { installInfo.Text = "L'installateur s'est termine avec le code " + code + ". Reessayez."; Say("Installation non terminee (code " + code + ")."); }
             }
-            catch (Exception ex)
-            {
-                Log("ERREUR installation : " + ex.Message);
-                SetBadge(step2Badge, "Erreur", false);
-            }
-            finally { SetBusy(false); }
+            catch (Exception ex) { Say("Erreur installation : " + ex.Message); installInfo.Text = "Echec : " + ex.Message; }
+            finally { progress.Visibility = Visibility.Collapsed; SetBusy(false); }
         }
 
-        private async Task RunHetznerPatchAsync(bool enableInitialSeed)
+        // ---------- step 3 ----------
+        private string FindSmlpos()
         {
-            var host = sshHostBox.Text.Trim();
-            var user = sshUserBox.Text.Trim();
-            var key = sshKeyBox.Text.Trim();
-            var id = seedIdBox.Text.Trim().ToLowerInvariant();
-            var hash = seedHashBox.Text.Trim().ToLowerInvariant();
+            var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            var cands = new[]
+            {
+                Path.Combine(local, "Programs", "SMLPOS", "SMLPOS.exe"),
+                Path.Combine(local, "Programs", "smlpos", "SMLPOS.exe"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "SMLPOS", "SMLPOS.exe")
+            };
+            return cands.FirstOrDefault(File.Exists);
+        }
 
-            if (!HostRegex.IsMatch(host) || !HostRegex.IsMatch(user))
-            {
-                MessageBox.Show(this, "Hote ou utilisateur SSH invalide.", "Validation", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
-            }
-            if (!File.Exists(key))
-            {
-                MessageBox.Show(this, "Selectionnez un fichier de cle privee SSH valide (ex: pos_codex).", "Cle SSH", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
-            }
-            if (enableInitialSeed)
-            {
-                if (!File.Exists(tarballPath))
-                {
-                    MessageBox.Show(this, "Paquet introuvable : " + tarballPath, "Erreur", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                    return;
-                }
-                if (!Uuid7Regex.IsMatch(id) || !Hex64Regex.IsMatch(hash))
-                {
-                    MessageBox.Show(this, "Renseignez d'abord l'UUIDv7 et le hash SHA-256 (64 hex) du Seed PC a l'etape 3.", "Identite Seed PC", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    return;
-                }
-            }
+        private void OpenSmlpos()
+        {
+            var exe = FindSmlpos();
+            if (exe == null) { Say("SMLPOS introuvable : ouvrez-le depuis le menu Demarrer."); return; }
+            try { Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true }); Say("SMLPOS ouvert."); }
+            catch (Exception ex) { Say("Impossible d'ouvrir SMLPOS : " + ex.Message); }
+        }
 
+        private void WatchClipboard()
+        {
+            if (step != 3 || busy) return;
+            string text;
+            try { text = Clipboard.ContainsText() ? Clipboard.GetText() : ""; } catch { return; }
+            if (string.IsNullOrEmpty(text)) return;
+            var id = Uuid7.Match(text);
+            var h = Hex64.Match(text);
+            if (id.Success && h.Success)
+            {
+                var newId = id.Value.ToLowerInvariant();
+                var newHash = h.Value.ToLowerInvariant();
+                if (newId != seedId || newHash != seedHash)
+                {
+                    seedId = newId; seedHash = newHash;
+                    identityChip.Text = "\u2713 Seed PC detecte : " + seedId.Substring(0, 8) + "...";
+                    identityChip.Foreground = Brush("#1E6B47");
+                    Log("Identite Seed PC detectee automatiquement.");
+                    UpdatePrimaryEnabled();
+                }
+            }
+        }
+
+        private void GeneratePassword()
+        {
+            const string alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+            var bytes = new byte[16];
+            using (var rng = RandomNumberGenerator.Create()) rng.GetBytes(bytes);
+            var pw = new string(bytes.Select(b => alphabet[b % alphabet.Length]).ToArray());
+            pwdAdmin.Password = pw;
+            try { Clipboard.SetText(pw); } catch { }
+            pwdHint.Text = "Mot de passe genere et copie : " + pw + "  (notez-le maintenant)";
+        }
+
+        private void UpdatePrimaryEnabled()
+        {
+            if (step != 3 || btnPrimary == null) return;
+            var ok = !busy && seedId.Length > 0 && Regex.IsMatch(txtAdmin.Text.Trim(), @"^[a-zA-Z0-9_.-]{3,60}$") && pwdAdmin.Password.Length >= 12;
+            btnPrimary.IsEnabled = ok;
+        }
+
+        private async Task DoActivate()
+        {
+            adminUser = txtAdmin.Text.Trim();
+            adminPass = pwdAdmin.Password;
             SetBusy(true);
             try
             {
-                var reachable = await Task.Run(delegate { return CheckTcpPort(host, 22, 5000); });
-                if (!reachable)
-                    throw new InvalidOperationException("Port TCP 22 inaccessible sur " + host + ". Verifiez le reseau / firewall / ban temporaire avant de reessayer.");
+                Say("Contact du serveur...");
+                var st = await Gate("status", null);
+                if (st.Item1 != 0) throw new InvalidOperationException("Serveur injoignable : " + st.Item2.Trim());
+                var info = ParseStatus(st.Item2);
+                Log("Etat serveur : " + st.Item2.Trim());
 
-                if (enableInitialSeed)
+                if (info["pc3"] == "none")
                 {
-                    Log("Envoi de " + TarballName + " vers " + user + "@" + host + ":/tmp/...");
-                    var scpArgs = string.Format("-i \"{0}\" -o BatchMode=yes -o ConnectTimeout=10 \"{1}\" {2}@{3}:/tmp/", key, tarballPath, user, host);
-                    var scpCode = await RunProcessWithRetryAsync("scp.exe", scpArgs, 2);
-                    if (scpCode != 0) throw new InvalidOperationException("Envoi scp echoue (code " + scpCode + "). Verifiez que votre cle SSH correspond a l'utilisateur '" + user + "'.");
-
-                    Log("Application du patch sur Hetzner (backup PG + migrations + rebuild api)...");
-                    var remote = string.Format("rm -rf /tmp/team-sync && mkdir -p /tmp/team-sync && tar -xzf /tmp/{0} -C /tmp/team-sync && bash /tmp/team-sync/apply-team-sync.sh --seed-pc-id {1} --seed-pc-hash {2} --enable-initial-seed", TarballName, id, hash);
-                    var sshArgs = string.Format("-i \"{0}\" -o BatchMode=yes -o ConnectTimeout=10 {1}@{2} \"{3}\"", key, user, host, remote);
-                    var sshCode = await RunProcessAsync("ssh.exe", sshArgs);
-                    if (sshCode != 0) throw new InvalidOperationException("Patch serveur echoue (code " + sshCode + "). Consultez le journal ci-dessus.");
-
-                    Log("OK Serveur Hetzner patche et pret pour le Seed initial !");
-                    SetBadge(step4Badge, "Patche OK", true);
+                    Say("Enregistrement de ce Seed PC...");
+                    var r = await Gate("enroll " + seedId + " " + seedHash, null);
+                    if (r.Item1 != 0 || !r.Item2.Contains("ENROLLED")) throw new InvalidOperationException("Enregistrement refuse : " + r.Item2.Trim());
                 }
-                else
+                else if (info["pc3"] != seedId)
                 {
-                    Log("Verrouillage du Seed sur Hetzner (Team Sync reste actif)...");
-                    var sshArgs = string.Format("-i \"{0}\" -o BatchMode=yes -o ConnectTimeout=10 {1}@{2} \"bash /tmp/team-sync/apply-team-sync.sh --lock-seed\"", key, user, host);
-                    var sshCode = await RunProcessAsync("ssh.exe", sshArgs);
-                    if (sshCode != 0) throw new InvalidOperationException("Verrouillage echoue (code " + sshCode + ").");
-
-                    Log("OK Seed verrouille — Team Sync en production !");
-                    SetBadge(step5Badge, "Verrouille OK", true);
+                    throw new InvalidOperationException("Un autre Seed PC est deja enregistre sur ce serveur.");
                 }
+                else Log("Ce Seed PC est deja enregistre.");
+
+                if (info["users"] == "0")
+                {
+                    Say("Creation du compte administrateur...");
+                    var json = "{\"username\":\"" + JsonEsc(adminUser) + "\",\"password\":\"" + JsonEsc(adminPass) + "\",\"role\":\"admin\"}";
+                    var r = await Gate("create-admin", json);
+                    if (r.Item1 != 0 || !r.Item2.Contains("ADMIN_CREATED")) throw new InvalidOperationException("Creation du compte refusee : " + r.Item2.Trim());
+                }
+                else Log("Un compte existe deja : creation ignoree.");
+
+                adminPass = "";
+                pwdAdmin.Password = "";
+                seedInfo.Text = "Serveur pret. Connectez-vous dans SMLPOS avec l'identifiant : " + adminUser + "\r\nServeur : https://api.pos.sml.boutique";
+                Say("Synchronisation activee cote serveur.");
+                Show(4);
             }
-            catch (Exception ex)
-            {
-                Log("ERREUR : " + ex.Message);
-                SetBadge(enableInitialSeed ? step4Badge : step5Badge, "Erreur", false);
-                MessageBox.Show(this, ex.Message, "Erreur Hetzner", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
+            catch (Exception ex) { Say("Erreur : " + ex.Message); MessageBox.Show(Window, ex.Message, "Activation", MessageBoxButton.OK, MessageBoxImage.Error); }
             finally { SetBusy(false); }
         }
 
-        private async Task CreateAdminUserAsync()
+        // ---------- step 4 ----------
+        private async Task DoLock()
         {
-            var host = sshHostBox.Text.Trim();
-            var user = sshUserBox.Text.Trim();
-            var key = sshKeyBox.Text.Trim();
-            var adminUser = adminUserBox.Text.Trim();
-            var adminPass = adminPassBox.Text;
-
-            if (!HostRegex.IsMatch(host) || !HostRegex.IsMatch(user) || !File.Exists(key))
-            {
-                MessageBox.Show(this, "Verifiez l'hote, l'utilisateur et la cle SSH.", "SSH", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
-            }
-            if (!Regex.IsMatch(adminUser, @"^[a-zA-Z0-9_.-]{3,60}$") || adminPass.Length < 12)
-            {
-                MessageBox.Show(this, "Identifiant admin (3+ car.) et mot de passe d'au moins 12 caracteres requis.", "Compte Admin", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
-            }
-
+            var ans = MessageBox.Show(Window, "Avez-vous vu le message 'Termine' pour l'envoi du Seed dans SMLPOS ?\r\n\r\nLe verrouillage ferme l'import initial et supprime la cle d'activation du serveur.", "Verrouiller le Seed", MessageBoxButton.YesNo, MessageBoxImage.Question);
+            if (ans != MessageBoxResult.Yes) return;
             SetBusy(true);
             try
             {
-                Log("Creation securisee du compte admin '" + adminUser + "' sur Hetzner (stdin chiffre SSH)...");
-                var jsonPayload = "{\"username\":\"" + EscapeJson(adminUser) + "\",\"password\":\"" + EscapeJson(adminPass) + "\",\"role\":\"admin\"}";
-                var sshArgs = string.Format("-i \"{0}\" -o BatchMode=yes -o ConnectTimeout=10 {1}@{2} \"cd /opt/pos/staging && docker compose exec -T api node src/admin.ts create-user\"", key, user, host);
-                var code = await Task.Run(delegate
-                {
-                    var psi = new ProcessStartInfo("ssh.exe", sshArgs)
-                    {
-                        UseShellExecute = false,
-                        RedirectStandardInput = true,
-                        RedirectStandardOutput = true,
-                        RedirectStandardError = true,
-                        CreateNoWindow = true
-                    };
-                    using (var proc = new Process { StartInfo = psi })
-                    {
-                        proc.OutputDataReceived += delegate(object s, DataReceivedEventArgs e) { if (!string.IsNullOrEmpty(e.Data)) Log(e.Data); };
-                        proc.ErrorDataReceived += delegate(object s, DataReceivedEventArgs e) { if (!string.IsNullOrEmpty(e.Data)) Log(e.Data); };
-                        proc.Start();
-                        proc.BeginOutputReadLine();
-                        proc.BeginErrorReadLine();
-                        proc.StandardInput.Write(jsonPayload);
-                        proc.StandardInput.Close();
-                        proc.WaitForExit();
-                        return proc.ExitCode;
-                    }
-                });
-                adminPassBox.Text = "";
-                if (code == 0)
-                {
-                    Log("OK Compte admin '" + adminUser + "' cree sur Hetzner !");
-                    MessageBox.Show(this, "Compte admin '" + adminUser + "' cree avec succes ! Utilisez-le pour vous connecter sur le Seed PC.", "Admin cree", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                }
-                else
-                {
-                    Log("Creation admin echouee (code " + code + ") — le compte existe peut-etre deja.");
-                }
+                Say("Verrouillage du Seed...");
+                var r = await Gate("lock-seed", null);
+                if (r.Item1 != 0 || !r.Item2.Contains("SEED_LOCKED")) throw new InvalidOperationException(r.Item2.Trim());
+                Say("Seed verrouille.");
+                Show(5);
             }
+            catch (Exception ex) { Say("Erreur : " + ex.Message); }
             finally { SetBusy(false); }
         }
 
-        private static string EscapeJson(string s)
+        // ---------- server gate ----------
+        private string keyPath;
+        private void CleanupKey()
         {
-            return (s ?? "").Replace("\\", "\\\\").Replace("\"", "\\\"");
+            try { if (keyPath != null && File.Exists(keyPath)) File.Delete(keyPath); } catch { }
         }
 
-        private async Task CheckHealthAsync()
+        private string EnsureKey()
         {
-            var host = sshHostBox.Text.Trim();
-            var user = sshUserBox.Text.Trim();
-            var key = sshKeyBox.Text.Trim();
-            if (!HostRegex.IsMatch(host) || !HostRegex.IsMatch(user) || !File.Exists(key))
-            {
-                Log("Renseignez hote, utilisateur et cle SSH valides.");
-                return;
-            }
-            SetBusy(true);
-            try
-            {
-                Log("Controle /health sur Hetzner...");
-                var sshArgs = string.Format("-i \"{0}\" -o BatchMode=yes -o ConnectTimeout=8 {1}@{2} \"curl -fsS http://127.0.0.1:13000/health && echo\"", key, user, host);
-                var code = await RunProcessAsync("ssh.exe", sshArgs);
-                if (code != 0) Log("ERREUR /health (code " + code + ").");
-            }
-            finally { SetBusy(false); }
+            if (keyPath != null && File.Exists(keyPath)) return keyPath;
+            keyPath = Path.Combine(Path.GetTempPath(), "smlpos-enroll-" + Guid.NewGuid().ToString("N") + ".key");
+            File.WriteAllBytes(keyPath, Convert.FromBase64String(EnrollKeyB64));
+            var user = Environment.UserName;
+            RunSync("icacls.exe", "\"" + keyPath + "\" /inheritance:r /grant:r \"" + user + ":(R)\"", null);
+            return keyPath;
         }
 
-        private async Task<int> RunProcessWithRetryAsync(string fileName, string args, int maxAttempts)
-        {
-            var code = -1;
-            for (var attempt = 1; attempt <= maxAttempts; attempt++)
-            {
-                code = await RunProcessAsync(fileName, args);
-                if (code == 0) return 0;
-                if (attempt < maxAttempts)
-                {
-                    Log("Tentative " + attempt + " echouee (code " + code + ") — nouvel essai dans 2 s...");
-                    await Task.Delay(2000);
-                }
-            }
-            return code;
-        }
-
-        private Task<int> RunProcessAsync(string fileName, string args)
+        private Task<Tuple<int, string>> Gate(string command, string stdin)
         {
             return Task.Run(delegate
             {
-                var psi = new ProcessStartInfo(fileName, args)
-                {
-                    UseShellExecute = false,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    CreateNoWindow = true
-                };
-                using (var proc = new Process { StartInfo = psi })
-                {
-                    proc.OutputDataReceived += delegate(object sender, DataReceivedEventArgs e) { if (!string.IsNullOrEmpty(e.Data)) Log(e.Data); };
-                    proc.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs e)
-                    {
-                        if (string.IsNullOrEmpty(e.Data)) return;
-                        Log(e.Data);
-                        if (e.Data.IndexOf("Permission denied", StringComparison.OrdinalIgnoreCase) >= 0)
-                            Log("-> Astuce : verifiez la cle SSH (pos_codex) et l'utilisateur (deploy).");
-                        else if (e.Data.IndexOf("timed out", StringComparison.OrdinalIgnoreCase) >= 0)
-                            Log("-> Astuce : attendez la fin du ban fail2ban ou verifiez le firewall Hetzner.");
-                    };
-                    proc.Start();
-                    proc.BeginOutputReadLine();
-                    proc.BeginErrorReadLine();
-                    proc.WaitForExit();
-                    return proc.ExitCode;
-                }
+                var key = EnsureKey();
+                var args = "-i \"" + key + "\" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=12 " + RemoteUser + "@" + Host + " \"" + command + "\"";
+                return RunSync("ssh.exe", args, stdin);
             });
         }
 
-        private static bool CommandExists(string exe)
+        private static Dictionary<string, string> ParseStatus(string text)
         {
-            var paths = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';');
-            foreach (var dir in paths)
+            var d = new Dictionary<string, string> { { "pc3", "none" }, { "users", "0" }, { "seed", "false" }, { "health", "down" } };
+            foreach (Match m in Regex.Matches(text, @"(\w+)=(\S+)")) d[m.Groups[1].Value] = m.Groups[2].Value;
+            return d;
+        }
+
+        private Tuple<int, string> RunSync(string file, string args, string stdin)
+        {
+            var psi = new ProcessStartInfo(file, args) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = stdin != null, CreateNoWindow = true };
+            using (var p = Process.Start(psi))
             {
-                if (string.IsNullOrWhiteSpace(dir)) continue;
-                try { if (File.Exists(Path.Combine(dir.Trim(), exe))) return true; }
-                catch { }
+                if (stdin != null) { p.StandardInput.Write(stdin); p.StandardInput.Close(); }
+                var outTask = p.StandardOutput.ReadToEndAsync();
+                var errTask = p.StandardError.ReadToEndAsync();
+                p.WaitForExit();
+                var text = outTask.Result + (string.IsNullOrWhiteSpace(errTask.Result) ? "" : "\n" + errTask.Result);
+                return Tuple.Create(p.ExitCode, text);
+            }
+        }
+
+        // ---------- helpers ----------
+        private static string JsonEsc(string s) { return (s ?? "").Replace("\\", "\\\\").Replace("\"", "\\\""); }
+        private static bool FindOnPath(string exe)
+        {
+            foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';'))
+            {
+                try { if (!string.IsNullOrWhiteSpace(dir) && File.Exists(Path.Combine(dir.Trim(), exe))) return true; } catch { }
             }
             return false;
         }
-
-        private static bool CheckTcpPort(string host, int port, int timeoutMs)
+        private static bool TcpOpen(string host, int port, int ms)
         {
             try
             {
-                using (var client = new TcpClient())
+                using (var c = new TcpClient())
                 {
-                    var result = client.BeginConnect(host, port, null, null);
-                    var ok = result.AsyncWaitHandle.WaitOne(timeoutMs);
-                    if (!ok) return false;
-                    client.EndConnect(result);
+                    var r = c.BeginConnect(host, port, null, null);
+                    if (!r.AsyncWaitHandle.WaitOne(ms)) return false;
+                    c.EndConnect(r);
                     return true;
                 }
             }
             catch { return false; }
         }
-
-        private static long GetDirectorySize(string dir)
+        private static bool HttpOk(string url)
         {
-            long total = 0;
-            foreach (var file in Directory.GetFiles(dir)) total += new FileInfo(file).Length;
-            foreach (var sub in Directory.GetDirectories(dir)) total += GetDirectorySize(sub);
-            return total;
+            try
+            {
+                ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls;
+                var req = (HttpWebRequest)WebRequest.Create(url);
+                req.Timeout = 6000;
+                using (var resp = (HttpWebResponse)req.GetResponse()) return (int)resp.StatusCode == 200;
+            }
+            catch { return false; }
         }
-
-        private static void CopyDirectory(string source, string target)
+        private static long DirSize(string dir)
         {
-            Directory.CreateDirectory(target);
-            foreach (var file in Directory.GetFiles(source))
-                File.Copy(file, Path.Combine(target, Path.GetFileName(file)), true);
-            foreach (var dir in Directory.GetDirectories(source))
-                CopyDirectory(dir, Path.Combine(target, Path.GetFileName(dir)));
+            long t = 0;
+            foreach (var f in Directory.GetFiles(dir)) t += new FileInfo(f).Length;
+            foreach (var d in Directory.GetDirectories(dir)) t += DirSize(d);
+            return t;
         }
-
-        private static string Sha256File(string path)
+        private static void CopyDir(string s, string t)
+        {
+            Directory.CreateDirectory(t);
+            foreach (var f in Directory.GetFiles(s)) File.Copy(f, Path.Combine(t, Path.GetFileName(f)), true);
+            foreach (var d in Directory.GetDirectories(s)) CopyDir(d, Path.Combine(t, Path.GetFileName(d)));
+        }
+        private static string Sha256(string path)
         {
             using (var sha = SHA256.Create())
-            using (var stream = File.OpenRead(path))
+            using (var fs = File.OpenRead(path))
             {
-                var bytes = sha.ComputeHash(stream);
-                var sb = new StringBuilder(bytes.Length * 2);
-                foreach (var b in bytes) sb.Append(b.ToString("x2"));
+                var b = sha.ComputeHash(fs);
+                var sb = new StringBuilder();
+                foreach (var x in b) sb.Append(x.ToString("x2"));
                 return sb.ToString();
             }
         }
     }
 }
+
