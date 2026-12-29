@@ -1,0 +1,684 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SMLPOS — Téléchargement Équipe (Android &amp; Windows)</title>
+  <meta name="description" content="Téléchargez la dernière version officielle de SMLPOS pour Android (APK) et Windows (PC) avec synchronisation d'équipe en temps réel." />
+  <meta name="theme-color" content="#65528D" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #FCF8FF;
+      --surface: #FFFFFF;
+      --surface-variant: #F3EDF9;
+      --primary: #01875F;
+      --primary-hover: #016E4D;
+      --primary-soft: #E6F4EF;
+      --accent: #65528D;
+      --accent-soft: #EADDFF;
+      --accent-ink: #21005D;
+      --ink: #1D1B20;
+      --muted: #5F5B68;
+      --outline: #E5DFF0;
+      --radius-lg: 24px;
+      --radius-md: 16px;
+      --radius-pill: 999px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Top Google Play-style App Bar */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(252, 248, 255, 0.9);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--outline);
+    }
+    .topbar-inner {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 14px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 800;
+      font-size: 17px;
+      color: var(--ink);
+      text-decoration: none;
+    }
+    .brand-badge {
+      width: 32px;
+      height: 32px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #65528D, #01875F);
+      display: grid;
+      place-items: center;
+      color: #fff;
+      font-weight: 800;
+      font-size: 15px;
+    }
+    .live-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: var(--radius-pill);
+      background: var(--primary-soft);
+      color: var(--primary);
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .live-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--primary);
+      animation: pulse 2s infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.85); }
+    }
+
+    main {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 28px 20px 64px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+
+    /* Hero App Header (Play Store style) */
+    .hero {
+      background: var(--surface);
+      border: 1px solid var(--outline);
+      border-radius: var(--radius-lg);
+      padding: 28px;
+      box-shadow: 0 8px 28px rgba(101, 82, 141, 0.06);
+    }
+    .hero-top {
+      display: flex;
+      align-items: flex-start;
+      gap: 20px;
+    }
+    .app-icon {
+      width: 88px;
+      height: 88px;
+      flex-shrink: 0;
+      border-radius: 22px;
+      background: linear-gradient(145deg, #65528D 0%, #4A3872 60%, #01875F 100%);
+      display: grid;
+      place-items: center;
+      color: #fff;
+      font-size: 32px;
+      font-weight: 800;
+      letter-spacing: -1px;
+      box-shadow: 0 10px 24px rgba(101, 82, 141, 0.25);
+    }
+    .app-meta { flex: 1; min-width: 0; }
+    .app-title {
+      font-size: clamp(24px, 4vw, 32px);
+      font-weight: 800;
+      letter-spacing: -0.5px;
+      line-height: 1.15;
+    }
+    .app-dev {
+      margin-top: 6px;
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--primary);
+    }
+    .verified-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 10px;
+      border-radius: var(--radius-pill);
+      background: var(--accent-soft);
+      color: var(--accent-ink);
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .app-sub {
+      margin-top: 6px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    /* Stats strip (Google Play style) */
+    .stats {
+      margin-top: 22px;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      padding: 14px 0;
+      border-top: 1px solid var(--outline);
+      border-bottom: 1px solid var(--outline);
+    }
+    .stat {
+      text-align: center;
+      padding: 4px 8px;
+      border-right: 1px solid var(--outline);
+    }
+    .stat:last-child { border-right: none; }
+    .stat-val {
+      font-size: 15px;
+      font-weight: 800;
+      color: var(--ink);
+    }
+    .stat-lbl {
+      font-size: 11.5px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    /* Download CTA row */
+    .actions {
+      margin-top: 22px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 14px 26px;
+      border-radius: var(--radius-pill);
+      font-family: inherit;
+      font-size: 15px;
+      font-weight: 700;
+      text-decoration: none;
+      cursor: pointer;
+      border: none;
+      transition: transform 0.12s ease, background 0.15s ease, box-shadow 0.15s ease;
+    }
+    .btn:active { transform: scale(0.98); }
+    .btn-primary {
+      background: var(--primary);
+      color: #fff;
+      box-shadow: 0 6px 18px rgba(1, 135, 95, 0.28);
+      flex: 1 1 240px;
+    }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-secondary {
+      background: var(--accent-soft);
+      color: var(--accent-ink);
+      flex: 1 1 220px;
+    }
+    .btn-secondary:hover { background: #DFCBFF; }
+    .btn-ghost {
+      background: var(--surface-variant);
+      color: var(--ink);
+      padding: 14px 18px;
+    }
+    .btn-ghost:hover { background: #E9E0F5; }
+    .btn[aria-disabled="true"] {
+      opacity: 0.55;
+      pointer-events: none;
+    }
+
+    /* Section cards */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--outline);
+      border-radius: var(--radius-lg);
+      padding: 24px;
+    }
+    .card-title {
+      font-size: 18px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .tag {
+      font-size: 12px;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: var(--radius-pill);
+      background: var(--surface-variant);
+      color: var(--accent);
+    }
+
+    /* Feature Carousel (Play Store screenshots strip) */
+    .carousel {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 14px;
+    }
+    .feature-tile {
+      border-radius: var(--radius-md);
+      padding: 18px;
+      background: var(--surface-variant);
+      border: 1px solid var(--outline);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .feature-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      background: #fff;
+      display: grid;
+      place-items: center;
+      font-size: 20px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+    }
+    .feature-tile h3 { font-size: 14.5px; font-weight: 800; }
+    .feature-tile p { font-size: 12.5px; color: var(--muted); }
+
+    /* Steps list */
+    .steps {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+    }
+    .step {
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+      padding: 14px;
+      border-radius: var(--radius-md);
+      background: var(--surface-variant);
+    }
+    .step-num {
+      width: 28px;
+      height: 28px;
+      flex-shrink: 0;
+      border-radius: 50%;
+      background: var(--accent);
+      color: #fff;
+      font-weight: 800;
+      font-size: 13px;
+      display: grid;
+      place-items: center;
+    }
+    .step h4 { font-size: 14px; font-weight: 700; margin-bottom: 3px; }
+    .step p { font-size: 12.5px; color: var(--muted); }
+
+    /* Release notes & history */
+    .notes {
+      font-size: 13.5px;
+      color: var(--muted);
+      white-space: pre-wrap;
+      background: var(--surface-variant);
+      padding: 14px 16px;
+      border-radius: var(--radius-md);
+    }
+    .history-list {
+      margin-top: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .history-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 14px;
+      border-radius: 12px;
+      border: 1px solid var(--outline);
+      font-size: 13px;
+    }
+    .history-links { display: flex; gap: 8px; flex-wrap: wrap; }
+    .history-links a {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--accent);
+      text-decoration: none;
+      padding: 4px 10px;
+      border-radius: var(--radius-pill);
+      background: var(--accent-soft);
+    }
+
+    /* Safety grid */
+    .safety {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .safety-item {
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+      padding: 12px;
+      border-radius: 14px;
+      border: 1px solid var(--outline);
+    }
+
+    footer {
+      text-align: center;
+      font-size: 12px;
+      color: var(--muted);
+      padding-top: 8px;
+    }
+    footer a { color: var(--accent); text-decoration: none; font-weight: 600; }
+
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      background: #1D1B20;
+      color: #fff;
+      padding: 10px 18px;
+      border-radius: var(--radius-pill);
+      font-size: 13px;
+      font-weight: 600;
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.2s ease;
+      z-index: 50;
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    @media (max-width: 640px) {
+      .hero { padding: 20px; }
+      .app-icon { width: 72px; height: 72px; font-size: 26px; border-radius: 18px; }
+      .stats { grid-template-columns: repeat(2, 1fr); gap: 12px; }
+      .stat { border-right: none; background: var(--surface-variant); border-radius: 12px; padding: 10px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#">
+        <span class="brand-badge">S</span>
+        <span>SML Store</span>
+      </a>
+      <span class="live-pill" id="liveBadge">
+        <span class="live-dot"></span>
+        <span id="liveVersionTop">Synchronisation…</span>
+      </span>
+    </div>
+  </header>
+
+  <main>
+    <!-- Hero Play Store Card -->
+    <section class="hero">
+      <div class="hero-top">
+        <div class="app-icon">POS</div>
+        <div class="app-meta">
+          <h1 class="app-title">SMLPOS — Équipe &amp; Caisse</h1>
+          <div class="app-dev">
+            <span>SML Boutique</span>
+            <span class="verified-chip">✓ Application officielle</span>
+          </div>
+          <p class="app-sub">
+            Point de vente synchronisé en temps réel · Caisse partagée Matin/Soir · Connexion sécurisée OTP 6 chiffres
+          </p>
+        </div>
+      </div>
+
+      <div class="stats">
+        <div class="stat">
+          <div class="stat-val" id="statVersion">—</div>
+          <div class="stat-lbl">Dernière version</div>
+        </div>
+        <div class="stat">
+          <div class="stat-val" id="statApkSize">—</div>
+          <div class="stat-lbl">Android APK</div>
+        </div>
+        <div class="stat">
+          <div class="stat-val" id="statWinSize">—</div>
+          <div class="stat-lbl">Windows x64</div>
+        </div>
+        <div class="stat">
+          <div class="stat-val" id="statUpdated">—</div>
+          <div class="stat-lbl">Mis à jour</div>
+        </div>
+      </div>
+
+      <div class="actions">
+        <a id="btnApk" class="btn btn-primary" href="https://github.com/Sml-blip/smlpos/releases/latest" aria-disabled="false">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17.6 9.48l1.84-3.18c.16-.31.04-.69-.26-.85-.29-.15-.65-.06-.83.22l-1.88 3.24a11.463 11.463 0 00-8.94 0L5.65 5.67c-.19-.28-.54-.37-.83-.22-.3.16-.42.54-.26.85l1.84 3.18C4.08 10.95 2.5 13.38 2.5 16.2h19c0-2.82-1.58-5.25-3.9-6.72zM7 13.5a1 1 0 110-2 1 1 0 010 2zm10 0a1 1 0 110-2 1 1 0 010 2zM6 17.5V20c0 .83.67 1.5 1.5 1.5S9 20.83 9 20v-2.5H6zm9 0V20c0 .83.67 1.5 1.5 1.5s1.5-.67 1.5-1.5v-2.5H15z"/></svg>
+          <span id="btnApkLabel">Installer sur Android (APK)</span>
+        </a>
+        <a id="btnWin" class="btn btn-secondary" href="https://github.com/Sml-blip/smlpos/releases/latest">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.557L10.354 4.5v7.07H3V5.557zm0 12.886L10.354 19.5v-7.07H3v6.013zm8.262 1.18L21 21v-8.57h-9.738v7.193zm0-15.246v7.193H21V3l-9.738 1.377z"/></svg>
+          <span id="btnWinLabel">Télécharger Windows (.exe)</span>
+        </a>
+        <button id="btnShare" type="button" class="btn btn-ghost" title="Copier le lien de cette page">
+          Partager
+        </button>
+      </div>
+    </section>
+
+    <!-- Feature Showcase -->
+    <section class="card">
+      <div class="card-title">
+        <span>Fonctionnalités d'équipe</span>
+        <span class="tag">Synchronisation auto</span>
+      </div>
+      <div class="carousel">
+        <div class="feature-tile">
+          <div class="feature-icon">🔐</div>
+          <h3>Connexion OTP 6 chiffres</h3>
+          <p>Scannez votre QR code dans Google Authenticator et connectez-vous en un instant.</p>
+        </div>
+        <div class="feature-tile">
+          <div class="feature-icon">💵</div>
+          <h3>Caisse Matin / Soir partagée</h3>
+          <p>Chaque vente sur téléphone ou 2e PC s'ajoute automatiquement à la caisse active.</p>
+        </div>
+        <div class="feature-tile">
+          <div class="feature-icon">📦</div>
+          <h3>Stock &amp; Achats en direct</h3>
+          <p>Inventaire, prix, clients et factures fournisseurs synchronisés sans conflit.</p>
+        </div>
+        <div class="feature-tile">
+          <div class="feature-icon">⚡</div>
+          <h3>Mises à jour automatiques</h3>
+          <p>Cette page affiche toujours automatiquement la toute dernière version publiée.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3-Step Installation Guide -->
+    <section class="card">
+      <div class="card-title">
+        <span>Installation rapide (Android &amp; PC)</span>
+        <span class="tag">2 minutes</span>
+      </div>
+      <div class="steps">
+        <div class="step">
+          <div class="step-num">1</div>
+          <div>
+            <h4>Téléchargez l'application</h4>
+            <p>Appuyez sur <strong>Installer sur Android (APK)</strong> ou <strong>Windows (.exe)</strong> ci-dessus. Sur Android, autorisez « Sources inconnues » si demandé.</p>
+          </div>
+        </div>
+        <div class="step">
+          <div class="step-num">2</div>
+          <div>
+            <h4>Scannez votre QR Authenticator</h4>
+            <p>Demandez à l'administrateur votre QR code dans <strong>Paramètres → Équipe &amp; Sync → OTP (QR)</strong>.</p>
+          </div>
+        </div>
+        <div class="step">
+          <div class="step-num">3</div>
+          <div>
+            <h4>Connectez-vous et vendez</h4>
+            <p>Serveur : <strong>api.pos.sml.boutique</strong>, votre identifiant + le code à 6 chiffres. La synchronisation démarre toute seule.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- What's New (Auto-populated from GitHub Releases) -->
+    <section class="card">
+      <div class="card-title">
+        <span>Nouveautés de cette version</span>
+        <span class="tag" id="releaseTag">Chargement…</span>
+      </div>
+      <div class="notes" id="releaseNotes">Chargement des informations depuis GitHub Releases…</div>
+      <div class="history-list" id="historyList"></div>
+    </section>
+
+    <!-- Data Safety (Google Play style) -->
+    <section class="card">
+      <div class="card-title">
+        <span>Sécurité des données</span>
+        <span class="tag">Hetzner EU</span>
+      </div>
+      <div class="safety">
+        <div class="safety-item">
+          <span>🔒</span>
+          <div><strong>Chiffrement HTTPS TLS</strong><br/>Toutes les ventes et données transitent de façon chiffrée.</div>
+        </div>
+        <div class="safety-item">
+          <span>🛡️</span>
+          <div><strong>Contrôle par l'administrateur</strong><br/>Permissions par employé et révocation instantanée en 1 clic.</div>
+        </div>
+        <div class="safety-item">
+          <span>📶</span>
+          <div><strong>Mode hors-ligne résilient</strong><br/>Continuez à vendre même en cas de coupure internet ; resynchronisation auto.</div>
+        </div>
+      </div>
+    </section>
+
+    <footer>
+      SML Boutique · Publié automatiquement depuis <a href="https://github.com/Sml-blip/smlpos/releases" target="_blank" rel="noopener">GitHub Releases</a>
+    </footer>
+  </main>
+
+  <div class="toast" id="toast">Lien copié !</div>
+
+  <script>
+    const REPO = 'Sml-blip/smlpos';
+    const fmtSize = (bytes) => {
+      if (!bytes) return '—';
+      const mb = bytes / (1024 * 1024);
+      return mb >= 1 ? mb.toFixed(1) + ' Mo' : Math.round(bytes / 1024) + ' Ko';
+    };
+    const fmtDate = (iso) => {
+      if (!iso) return '—';
+      return new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
+    };
+    const showToast = (msg) => {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      setTimeout(() => el.classList.remove('show'), 2200);
+    };
+
+    document.getElementById('btnShare').addEventListener('click', async () => {
+      const url = window.location.href;
+      if (navigator.share) {
+        try { await navigator.share({ title: 'SMLPOS — Téléchargement', url }); return; } catch {}
+      }
+      try {
+        await navigator.clipboard.writeText(url);
+        showToast('Lien de téléchargement copié !');
+      } catch {
+        showToast(url);
+      }
+    });
+
+    async function loadReleases() {
+      try {
+        const res = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=6`, {
+          headers: { 'Accept': 'application/vnd.github+json' }
+        });
+        if (!res.ok) throw new Error('GitHub API ' + res.status);
+        const releases = (await res.json()).filter(r => !r.draft);
+        if (!releases.length) throw new Error('Aucune version publiée');
+
+        const latest = releases[0];
+        const findApk = (r) => (r.assets || []).find(a => a.name.toLowerCase().endsWith('.apk'));
+        const findExe = (r) => (r.assets || []).find(a => a.name.toLowerCase().endsWith('.exe'));
+
+        // Latest APK across latest releases (so even a Windows-only release still keeps the latest APK live)
+        const latestApkRel = releases.find(r => !!findApk(r));
+        const apk = latestApkRel ? findApk(latestApkRel) : null;
+        const exe = findExe(latest);
+
+        document.getElementById('liveVersionTop').textContent = latest.tag_name + ' · En ligne';
+        document.getElementById('statVersion').textContent = latest.tag_name;
+        document.getElementById('statUpdated').textContent = fmtDate(latest.published_at);
+        document.getElementById('releaseTag').textContent = latest.tag_name;
+        document.getElementById('releaseNotes').textContent =
+          (latest.body && latest.body.trim())
+            ? latest.body.trim()
+            : `Version ${latest.tag_name} — Synchronisation d'équipe SMLPOS (caisse partagée Matin/Soir, connexion OTP 6 chiffres Google Authenticator, gestion des utilisateurs et permissions).`;
+
+        const btnApk = document.getElementById('btnApk');
+        if (apk) {
+          btnApk.href = apk.browser_download_url;
+          document.getElementById('statApkSize').textContent = fmtSize(apk.size);
+          document.getElementById('btnApkLabel').textContent = `Installer sur Android (${fmtSize(apk.size)})`;
+        } else {
+          document.getElementById('statApkSize').textContent = 'Bientôt';
+          document.getElementById('btnApkLabel').textContent = 'Android APK (voir GitHub)';
+        }
+
+        const btnWin = document.getElementById('btnWin');
+        if (exe) {
+          btnWin.href = exe.browser_download_url;
+          document.getElementById('statWinSize').textContent = fmtSize(exe.size);
+          document.getElementById('btnWinLabel').textContent = `Windows PC (${latest.tag_name})`;
+        } else {
+          document.getElementById('statWinSize').textContent = '—';
+        }
+
+        const list = document.getElementById('historyList');
+        list.innerHTML = '';
+        releases.slice(0, 4).forEach(r => {
+          const rApk = findApk(r);
+          const rExe = findExe(r);
+          const row = document.createElement('div');
+          row.className = 'history-item';
+          row.innerHTML = `
+            <div><strong>${r.tag_name}</strong> · <span style="color:var(--muted)">${fmtDate(r.published_at)}</span></div>
+            <div class="history-links">
+              ${rApk ? `<a href="${rApk.browser_download_url}">Android APK</a>` : ''}
+              ${rExe ? `<a href="${rExe.browser_download_url}">Windows EXE</a>` : ''}
+            </div>
+          `;
+          list.appendChild(row);
+        });
+      } catch (err) {
+        document.getElementById('liveVersionTop').textContent = 'GitHub Releases';
+        document.getElementById('releaseNotes').textContent =
+          'Ouvrez directement GitHub Releases pour télécharger la dernière version.';
+      }
+    }
+
+    loadReleases();
+  </script>
+</body>
+</html>
