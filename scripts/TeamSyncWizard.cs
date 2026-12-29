@@ -45,6 +45,9 @@ namespace SmlposTeamSyncWizard
         private readonly TextBox sshHostBox;
         private readonly TextBox sshUserBox;
         private readonly TextBox sshKeyBox;
+        private readonly TextBox adminUserBox;
+        private readonly TextBox adminPassBox;
+        private readonly Button adminBtn;
 
         private readonly Label step1Badge;
         private readonly Label step2Badge;
@@ -200,6 +203,15 @@ namespace SmlposTeamSyncWizard
             healthBtn = MakeButton("Verifier /health", false, 140);
             healthBtn.Click += async delegate { await CheckHealthAsync(); };
             s4.Controls.Add(MakeRow(patchBtn, healthBtn));
+
+            adminUserBox = new TextBox { Width = 140, Text = "hamdi" };
+            adminPassBox = new TextBox { Width = 190, UseSystemPasswordChar = true };
+            adminBtn = MakeButton("Creer compte Admin (12+ car.)", false, 220);
+            adminBtn.Click += async delegate { await CreateAdminUserAsync(); };
+            s4.Controls.Add(MakeRow(
+                new Label { Text = "Admin :", AutoSize = true, Margin = new Padding(0, 6, 4, 0) }, adminUserBox,
+                new Label { Text = "Mot de passe :", AutoSize = true, Margin = new Padding(8, 6, 4, 0) }, adminPassBox,
+                adminBtn));
             stepsStack.Controls.Add(s4);
 
             // STEP 5: Lock Seed
@@ -329,6 +341,7 @@ namespace SmlposTeamSyncWizard
             lockBtn.Enabled = !busy;
             healthBtn.Enabled = !busy;
             checkBtn.Enabled = !busy;
+            if (adminBtn != null) adminBtn.Enabled = !busy;
         }
 
         private async Task RunPreflightAsync()
@@ -629,6 +642,73 @@ namespace SmlposTeamSyncWizard
                 MessageBox.Show(this, ex.Message, "Erreur Hetzner", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             finally { SetBusy(false); }
+        }
+
+        private async Task CreateAdminUserAsync()
+        {
+            var host = sshHostBox.Text.Trim();
+            var user = sshUserBox.Text.Trim();
+            var key = sshKeyBox.Text.Trim();
+            var adminUser = adminUserBox.Text.Trim();
+            var adminPass = adminPassBox.Text;
+
+            if (!HostRegex.IsMatch(host) || !HostRegex.IsMatch(user) || !File.Exists(key))
+            {
+                MessageBox.Show(this, "Verifiez l'hote, l'utilisateur et la cle SSH.", "SSH", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            if (!Regex.IsMatch(adminUser, @"^[a-zA-Z0-9_.-]{3,60}$") || adminPass.Length < 12)
+            {
+                MessageBox.Show(this, "Identifiant admin (3+ car.) et mot de passe d'au moins 12 caracteres requis.", "Compte Admin", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            SetBusy(true);
+            try
+            {
+                Log("Creation securisee du compte admin '" + adminUser + "' sur Hetzner (stdin chiffre SSH)...");
+                var jsonPayload = "{\"username\":\"" + EscapeJson(adminUser) + "\",\"password\":\"" + EscapeJson(adminPass) + "\",\"role\":\"admin\"}";
+                var sshArgs = string.Format("-i \"{0}\" -o BatchMode=yes -o ConnectTimeout=10 {1}@{2} \"cd /opt/pos/staging && docker compose exec -T api node src/admin.ts create-user\"", key, user, host);
+                var code = await Task.Run(delegate
+                {
+                    var psi = new ProcessStartInfo("ssh.exe", sshArgs)
+                    {
+                        UseShellExecute = false,
+                        RedirectStandardInput = true,
+                        RedirectStandardOutput = true,
+                        RedirectStandardError = true,
+                        CreateNoWindow = true
+                    };
+                    using (var proc = new Process { StartInfo = psi })
+                    {
+                        proc.OutputDataReceived += delegate(object s, DataReceivedEventArgs e) { if (!string.IsNullOrEmpty(e.Data)) Log(e.Data); };
+                        proc.ErrorDataReceived += delegate(object s, DataReceivedEventArgs e) { if (!string.IsNullOrEmpty(e.Data)) Log(e.Data); };
+                        proc.Start();
+                        proc.BeginOutputReadLine();
+                        proc.BeginErrorReadLine();
+                        proc.StandardInput.Write(jsonPayload);
+                        proc.StandardInput.Close();
+                        proc.WaitForExit();
+                        return proc.ExitCode;
+                    }
+                });
+                adminPassBox.Text = "";
+                if (code == 0)
+                {
+                    Log("OK Compte admin '" + adminUser + "' cree sur Hetzner !");
+                    MessageBox.Show(this, "Compte admin '" + adminUser + "' cree avec succes ! Utilisez-le pour vous connecter sur le Seed PC.", "Admin cree", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+                else
+                {
+                    Log("Creation admin echouee (code " + code + ") — le compte existe peut-etre deja.");
+                }
+            }
+            finally { SetBusy(false); }
+        }
+
+        private static string EscapeJson(string s)
+        {
+            return (s ?? "").Replace("\\", "\\\\").Replace("\"", "\\\"");
         }
 
         private async Task CheckHealthAsync()
