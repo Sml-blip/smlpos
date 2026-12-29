@@ -40,7 +40,7 @@ function effectivePermissions(role: string, raw: unknown): Permissions {
   return base
 }
 const createUserSchema = z.object({
-  username: z.string().trim().min(2).max(60).regex(/^[a-zA-Z0-9._-]+$/),
+  username: z.string().trim().min(2).max(80).regex(/^[a-zA-Z0-9._@+-]+$/),
   displayName: z.string().trim().min(1).max(80),
   password: z.string().min(8).max(256),
   role: z.enum(['admin','manager','cashier']),
