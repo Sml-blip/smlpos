@@ -4,6 +4,7 @@ import { bodyLimit } from 'hono/body-limit'
 import { SignJWT, jwtVerify } from 'jose'
 import { createPrivateKey, createPublicKey, randomBytes } from 'node:crypto'
 import { verify, hash } from '@node-rs/argon2'
+import * as OTPAuth from 'otpauth'
 import { z } from 'zod'
 import { ApiError, canonical, digest, newId, requireVersion, uploadSchema, uuid7, validateOperation } from './domain.ts'
 import type { Pool } from './db.ts'
@@ -62,6 +63,26 @@ function generateInviteCode(): string {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
   const bytes = randomBytes(6)
   return Array.from(bytes, b => alphabet[b % alphabet.length]).join('')
+}
+function makeTotp(username: string, secretBase32: string) {
+  return new OTPAuth.TOTP({
+    issuer: 'SMLPOS',
+    label: username,
+    algorithm: 'SHA1',
+    digits: 6,
+    period: 30,
+    secret: OTPAuth.Secret.fromBase32(secretBase32),
+  })
+}
+function verifyTotpStep(username: string, secretBase32: string, token: string, lastStep: number): number | null {
+  const cleaned = token.replace(/\s+/g, '')
+  if (!/^\d{6}$/.test(cleaned)) return null
+  const totp = makeTotp(username, secretBase32)
+  const delta = totp.validate({ token: cleaned, window: 1 })
+  if (delta === null) return null
+  const step = Math.floor(Date.now() / 30_000) + delta
+  if (step <= lastStep) return null
+  return step
 }
 type Identity = { userId: string; deviceId: string; role: string }
 const loginSchema = z.object({ username: z.string().min(1).max(80), password: z.string().min(1).max(256), deviceId: uuid7.transform(id=>id.toLowerCase()), deviceSecret:z.string().regex(/^[a-f0-9]{64}$/), deviceName: z.string().trim().min(1).max(80), platform: z.enum(['windows','android','development']) }).strict()
@@ -129,13 +150,27 @@ export function createApp(pool: Pool, config: Config) {
     const entry=attempts.get(bucket)??{count:0,until:now+15*60_000}
     if(entry.count>=8) throw new ApiError(429,'RATE_LIMIT','Réessayez plus tard')
     entry.count++; attempts.set(bucket,entry)
-    const user=(await pool.query('SELECT id,password_hash,role,display_name,permissions_json FROM app_users WHERE username=$1 AND active=true',[data.username])).rows[0]
-    if(!user || !await verify(user.password_hash,data.password)) throw new ApiError(401,'INVALID_LOGIN','Identifiants incorrects')
+    const user=(await pool.query('SELECT id,username,password_hash,role,display_name,permissions_json,totp_secret,totp_enabled,totp_last_step FROM app_users WHERE lower(username)=lower($1) AND active=true',[data.username])).rows[0]
+    let matchedTotpStep: number | null = null
+    let authenticatedOk = false
+    if(user) {
+      if(user.totp_enabled && user.totp_secret && /^\s*\d{6}\s*$/.test(data.password)) {
+        matchedTotpStep = verifyTotpStep(user.username, user.totp_secret, data.password, Number(user.totp_last_step ?? 0))
+        authenticatedOk = matchedTotpStep !== null
+      } else {
+        authenticatedOk = await verify(user.password_hash, data.password)
+      }
+    }
+    if(!user || !authenticatedOk) throw new ApiError(401,'INVALID_LOGIN','Identifiants ou code OTP incorrects')
     const client=await pool.connect(); let refresh=''
     try {
       await client.query('BEGIN'); await client.query('SELECT pg_advisory_xact_lock(7311043)')
-      const actor=await client.query('SELECT role FROM app_users WHERE id=$1 AND active AND password_hash=$2 FOR UPDATE',[user.id,user.password_hash])
+      const actor=await client.query('SELECT role,totp_last_step FROM app_users WHERE id=$1 AND active AND password_hash=$2 FOR UPDATE',[user.id,user.password_hash])
       if(!actor.rowCount)throw new ApiError(401,'INVALID_LOGIN','Compte modifié')
+      if(matchedTotpStep !== null) {
+        if(matchedTotpStep <= Number(actor.rows[0].totp_last_step ?? 0)) throw new ApiError(401,'INVALID_LOGIN','Code OTP déjà utilisé, attendez le prochain code')
+        await client.query('UPDATE app_users SET totp_last_step=$2 WHERE id=$1',[user.id,matchedTotpStep])
+      }
       user.role=actor.rows[0].role
       const device=(await client.query('SELECT * FROM devices WHERE id=$1 FOR UPDATE',[data.deviceId])).rows[0]
       if(device && (device.user_id!==user.id || device.revoked_at)) throw new ApiError(403,'DEVICE_REVOKED','Appareil non autorisé')
@@ -335,12 +370,12 @@ export function createApp(pool: Pool, config: Config) {
   })
   app.get('/users',async c=>{
     requirePc3(c.get('identity'))
-    const rows=(await pool.query(`SELECT id,username,COALESCE(display_name,username) AS display_name,role,permissions_json,active,created_at,updated_at FROM app_users ORDER BY created_at`)).rows
+    const rows=(await pool.query(`SELECT id,username,COALESCE(display_name,username) AS display_name,role,permissions_json,active,totp_enabled,created_at,updated_at FROM app_users ORDER BY created_at`)).rows
     return c.json({
       users: rows.map(r=>({
         id:r.id,username:r.username,displayName:r.display_name,role:r.role,
         permissions:effectivePermissions(r.role,r.permissions_json),
-        active:r.active,createdAt:r.created_at,updatedAt:r.updated_at,
+        active:r.active,totpEnabled:Boolean(r.totp_enabled),createdAt:r.created_at,updatedAt:r.updated_at,
       })),
     })
   })
@@ -393,7 +428,7 @@ export function createApp(pool: Pool, config: Config) {
       )).rows[0]
       if(!nextActive){
         await client.query('DELETE FROM refresh_sessions WHERE user_id=$1',[id])
-        await client.query('UPDATE devices SET revoked_at=COALESCE(revoked_at,now()) WHERE user_id=$1 AND id<>$2',[id,config.pc3Id??null])
+        await client.query('UPDATE devices SET revoked_at=COALESCE(revoked_at,now()) WHERE user_id=$1 AND id<>$2',[id,pc3Id])
       }
       await client.query('COMMIT')
       return c.json({
@@ -415,9 +450,19 @@ export function createApp(pool: Pool, config: Config) {
     await pool.query('DELETE FROM refresh_sessions WHERE user_id=$1',[id])
     return c.json({ok:true})
   })
+  app.post('/users/:id/totp/setup',async c=>{
+    requirePc3(c.get('identity'))
+    const id=uuid7.parse(c.req.param('id')).toLowerCase()
+    const user=(await pool.query('SELECT id,username,COALESCE(display_name,username) AS display_name FROM app_users WHERE id=$1 AND active=true',[id])).rows[0]
+    if(!user)throw new ApiError(404,'USER_NOT_FOUND','Utilisateur introuvable')
+    const secret = new OTPAuth.Secret({ size: 20 }).base32
+    await pool.query('UPDATE app_users SET totp_secret=$2,totp_enabled=true,totp_last_step=0,updated_at=now() WHERE id=$1',[id,secret])
+    const totp = makeTotp(user.username, secret)
+    return c.json({ secret, otpauthUri: totp.toString(), username: user.username, displayName: user.display_name, issuer: 'SMLPOS' })
+  })
   app.get('/devices',async c=>{
     const identity=c.get('identity')
-    const rows=(await pool.query(`SELECT id,name,platform,client_version,importer,last_seen_at,revoked_at,(id=$3) AS is_seed_pc,(revoked_at IS NULL AND last_seen_at>now()-interval '90 seconds') AS online FROM devices WHERE $1 IN ('admin','manager') OR id=$2 ORDER BY created_at`,[identity.role,identity.deviceId,config.pc3Id??null])).rows
+    const rows=(await pool.query(`SELECT id,name,platform,client_version,importer,last_seen_at,revoked_at,(id=$3) AS is_seed_pc,(revoked_at IS NULL AND last_seen_at>now()-interval '90 seconds') AS online FROM devices WHERE $1 IN ('admin','manager') OR id=$2 ORDER BY created_at`,[identity.role,identity.deviceId,pc3Id])).rows
     return c.json({devices:rows,currentDeviceId:identity.deviceId,seedPcId:config.pc3Id?.toLowerCase()??null})
   })
   app.post('/devices/heartbeat',async c=>{

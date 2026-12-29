@@ -126,6 +126,7 @@ export interface SeedApi {
   teamCreateUser: (input: {username:string; displayName:string; password:string; role:TeamRole; permissions?:Partial<Record<TeamPermissionKey, boolean>>}) => Promise<SeedResult<{user: TeamUser}>>
   teamUpdateUser: (id:string, input: {displayName?:string; role?:TeamRole; permissions?:Partial<Record<TeamPermissionKey, boolean>>; active?:boolean}) => Promise<SeedResult<{user: TeamUser}>>
   teamResetUserPassword: (id:string, password:string) => Promise<SeedResult<{ok:boolean}>>
+  teamSetupUserTotp: (id:string) => Promise<SeedResult<{secret:string;otpauthUri:string;username:string;displayName:string;issuer:string}>>
   seedEnrollmentIdentity: (baseUrl: string) => Promise<SeedResult<{ baseUrl: string; deviceId: string; secretSha256: string }>>
   seedRegister: (baseUrl: string, username: string, password: string, name: string) => Promise<SeedResult<void>>
   seedBackupAndCheck: () => Promise<SeedResult<SeedReportView>>

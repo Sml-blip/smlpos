@@ -87,6 +87,7 @@ export function registerSeedIpc(legacyQueue: () => { pending: number; failed: nu
   ipcMain.handle('team:createUser', (_e, input: {username:string; displayName:string; password:string; role:'admin'|'manager'|'cashier'; permissions?:Record<string,boolean>}) => wrap(() => svc().createUser(input)))
   ipcMain.handle('team:updateUser', (_e, id:string, input: {displayName?:string; role?:'admin'|'manager'|'cashier'; permissions?:Record<string,boolean>; active?:boolean}) => wrap(() => svc().updateUser(String(id), input)))
   ipcMain.handle('team:resetUserPassword', (_e, id:string, password:string) => wrap(() => svc().resetUserPassword(String(id), String(password))))
+  ipcMain.handle('team:setupUserTotp', (_e, id:string) => wrap(() => svc().setupUserTotp(String(id))))
   ipcMain.handle('seed:enrollmentIdentity', (_e, baseUrl: string) => wrap(() => svc().enrollmentIdentity(String(baseUrl))))
   ipcMain.handle('seed:status', (_e, force?: boolean) => wrap(() => svc().status(!!force)))
   ipcMain.handle('seed:register', (_e, baseUrl: string, username: string, password: string, name: string) =>

@@ -168,6 +168,10 @@ export class SeedService {
     if (!/^[a-f0-9-]{36}$/i.test(id)) throw new Error('Identifiant utilisateur invalide')
     return this.approvalClient().resetUserPassword(id, password)
   }
+  setupUserTotp(id:string) {
+    if (!/^[a-f0-9-]{36}$/i.test(id)) throw new Error('Identifiant utilisateur invalide')
+    return this.approvalClient().setupUserTotp(id)
+  }
 
   /** Prepares & seals local Seed PC credentials (never returning the raw secret) and outputs the public SHA-256 fingerprint for Hetzner enrollment. */
   enrollmentIdentity(baseUrlRaw: string): { baseUrl: string; deviceId: string; secretSha256: string } {

@@ -102,6 +102,7 @@ export class BackendClient {
   createUser(input:{username:string; displayName:string; password:string; role:'admin'|'manager'|'cashier'; permissions?:Record<string,boolean>}) { return this.adapter.createUser(input) }
   updateUser(id:string, input:{displayName?:string; role?:'admin'|'manager'|'cashier'; permissions?:Record<string,boolean>; active?:boolean}) { return this.adapter.updateUser(id, input) }
   resetUserPassword(id:string, password:string) { return this.adapter.resetUserPassword(id, password) }
+  setupUserTotp(id:string) { return this.adapter.setupUserTotp(id) }
   status() { return this.adapter.status() }
   preflight() { return this.adapter.preflight() }
   sync2Verification() { return this.adapter.sync2Verification() }

@@ -54,6 +54,7 @@ const api = {
   teamCreateUser: (input: {username:string; displayName:string; password:string; role:'admin'|'manager'|'cashier'; permissions?:Record<string,boolean>}) => ipcRenderer.invoke('team:createUser', input),
   teamUpdateUser: (id:string, input: {displayName?:string; role?:'admin'|'manager'|'cashier'; permissions?:Record<string,boolean>; active?:boolean}) => ipcRenderer.invoke('team:updateUser', id, input),
   teamResetUserPassword: (id:string, password:string) => ipcRenderer.invoke('team:resetUserPassword', id, password),
+  teamSetupUserTotp: (id:string) => ipcRenderer.invoke('team:setupUserTotp', id),
   seedEnrollmentIdentity: (baseUrl: string) => ipcRenderer.invoke('seed:enrollmentIdentity', baseUrl),
   seedRegister: (baseUrl: string, username: string, password: string, name: string) => ipcRenderer.invoke('seed:register', baseUrl, username, password, name),
   seedBackupAndCheck: () => ipcRenderer.invoke('seed:backupAndCheck'),

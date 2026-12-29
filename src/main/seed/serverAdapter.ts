@@ -202,6 +202,9 @@ export class ServerAdapter {
   resetUserPassword(id:string, password:string) {
     return this.authorized<{ok:boolean}>('POST','/users/'+encodeURIComponent(id)+'/reset-password',{password})
   }
+  setupUserTotp(id:string) {
+    return this.authorized<{secret:string;otpauthUri:string;username:string;displayName:string;issuer:string}>('POST','/users/'+encodeURIComponent(id)+'/totp/setup',{})
+  }
 
   async status(): Promise<ServerStatus> {
     const [devices, sync] = await Promise.all([

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import QRCode from 'qrcode'
 import { Users, Shield, Monitor, Smartphone, Laptop, CheckCircle2, RefreshCw, KeyRound, UserPlus, Ban, RotateCcw, Copy, QrCode } from 'lucide-react'
 import type { DeviceInvite, PendingDeviceRequest, SeedApi, SeedPanelStatus, TeamPermissionKey, TeamRole, TeamUser } from '../../lib/seedTypes'
 import { friendlySyncError } from '../../lib/syncErrors'
@@ -34,6 +35,7 @@ export default function TeamSyncSection() {
   const [users, setUsers] = useState<TeamUser[]>([])
   const [pending, setPending] = useState<PendingDeviceRequest[]>([])
   const [inviteModal, setInviteModal] = useState<DeviceInvite | null>(null)
+  const [totpModal, setTotpModal] = useState<{ username: string; displayName: string; secret: string; otpauthUri: string; qrDataUrl: string } | null>(null)
   const [codes, setCodes] = useState<Record<string, string>>({})
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -118,6 +120,23 @@ export default function TeamSyncSection() {
     }
     setUsers(prev => prev.map(u => (u.id === user.id ? res.data.user : u)))
     showToast('success', `Rôle mis à jour pour ${user.displayName}`)
+  }
+
+  const handleSetupTotp = async (user: TeamUser) => {
+    setLoading(true)
+    setError(null)
+    try {
+      const res = await api.teamSetupUserTotp(user.id)
+      if (!res.ok) {
+        setError(friendlySyncError(res.error))
+        return
+      }
+      const qrDataUrl = await QRCode.toDataURL(res.data.otpauthUri, { width: 220, margin: 2 })
+      setTotpModal({ ...res.data, qrDataUrl })
+      showToast('success', `Authenticator OTP activé pour ${user.displayName}`)
+    } finally {
+      setLoading(false)
+    }
   }
 
   const handleToggleActive = async (user: TeamUser) => {
@@ -320,6 +339,45 @@ export default function TeamSyncSection() {
         </div>
       )}
 
+      {totpModal && (
+        <div className="fixed inset-0 z-[10060] flex items-center justify-center bg-black/50 p-4" onClick={() => setTotpModal(null)}>
+          <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl space-y-4 text-center" onClick={e => e.stopPropagation()}>
+            <h4 className="font-bold text-base text-slate-900">Authenticator OTP — {totpModal.displayName}</h4>
+            <p className="text-xs text-slate-600">
+              Scannez ce QR code avec <strong>Google Authenticator</strong>, <strong>Authy</strong> ou <strong>Aegis</strong>, puis utilisez le code à 6 chiffres pour vous connecter.
+            </p>
+            <div className="flex justify-center">
+              <img src={totpModal.qrDataUrl} alt="QR Code OTP" className="rounded-xl border border-violet-200 p-2 bg-white" />
+            </div>
+            <div className="rounded-xl bg-violet-50 border border-violet-200 px-3 py-2 text-[11px] font-mono text-violet-950 break-all select-all">
+              {totpModal.secret}
+            </div>
+            <p className="text-[11px] text-slate-500">
+              Compte : <strong>{totpModal.username}</strong>
+            </p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  void navigator.clipboard.writeText(totpModal.secret)
+                  showToast('success', 'Clé secrète copiée')
+                }}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-violet-600 px-3 py-2 text-xs font-bold text-white hover:bg-violet-700"
+              >
+                <Copy size={13} /> Copier la clé
+              </button>
+              <button
+                type="button"
+                onClick={() => setTotpModal(null)}
+                className="rounded-xl border border-border px-4 py-2 text-xs font-semibold hover:bg-muted"
+              >
+                Fermer
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {inviteModal && (
         <div className="fixed inset-0 z-[10060] flex items-center justify-center bg-black/50 p-4" onClick={() => setInviteModal(null)}>
           <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl space-y-4 text-center" onClick={e => e.stopPropagation()}>
@@ -452,6 +510,14 @@ export default function TeamSyncSection() {
                       <option value="manager">{ROLE_LABEL.manager}</option>
                       <option value="admin">{ROLE_LABEL.admin}</option>
                     </select>
+                    <button
+                      type="button"
+                      onClick={() => void handleSetupTotp(user)}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-900 text-[11px] font-bold hover:bg-emerald-100"
+                      title="Activer / afficher le QR code Google Authenticator (OTP 6 chiffres)"
+                    >
+                      <QrCode size={12} /> OTP (QR)
+                    </button>
                     <button
                       type="button"
                       onClick={() => void handleInvite(user)}
