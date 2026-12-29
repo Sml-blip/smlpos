@@ -5,6 +5,7 @@ import type { DeviceInvite, PendingDeviceRequest, SeedApi, SeedPanelStatus, Team
 import { friendlySyncError } from '../../lib/syncErrors'
 import { showToast } from '../../lib/toast'
 import { cn } from '../../lib/utils'
+import SyncPanel from '../../components/SyncPanel'
 
 const api = window.api as unknown as SeedApi
 
@@ -44,6 +45,7 @@ export default function TeamSyncSection() {
   const [resetPassword, setResetPassword] = useState('')
   const [enrollUrl, setEnrollUrl] = useState('https://api.pos.sml.boutique')
   const [enrollInfo, setEnrollInfo] = useState<{ deviceId: string; secretSha256: string } | null>(null)
+  const [showSyncPanel, setShowSyncPanel] = useState(false)
   const [form, setForm] = useState({
     displayName: '',
     username: '',
@@ -227,15 +229,34 @@ export default function TeamSyncSection() {
             Caisse partagée <strong>MATIN / SOIR</strong> — toute action hors <strong>Seed PC</strong> est marquée par le nom de l’utilisateur.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => void refresh()}
-          disabled={loading}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border text-xs font-semibold hover:bg-muted"
-        >
-          <RefreshCw size={13} className={loading ? 'animate-spin' : ''} /> Actualiser
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowSyncPanel(true)}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-teal-600 text-white text-xs font-bold hover:bg-teal-700"
+          >
+            <Monitor size={13} /> {online ? 'Sync & SEED' : 'Connecter (OTP / SEED)'}
+          </button>
+          <button
+            type="button"
+            onClick={() => void refresh()}
+            disabled={loading}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border text-xs font-semibold hover:bg-muted"
+          >
+            <RefreshCw size={13} className={loading ? 'animate-spin' : ''} /> Actualiser
+          </button>
+        </div>
       </div>
+
+      {showSyncPanel && (
+        <SyncPanel
+          mode="manage"
+          onClose={() => {
+            setShowSyncPanel(false)
+            void refresh()
+          }}
+        />
+      )}
 
       {error && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">

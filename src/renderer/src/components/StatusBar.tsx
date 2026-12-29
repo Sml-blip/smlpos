@@ -269,7 +269,7 @@ export default function StatusBar() {
         )}
 
         <div className="ml-auto flex items-center gap-2">
-          {currentOperateur?.role === 'superadmin' && (
+          {currentOperateur && (
             <button
               onClick={() => { setSyncPanelMode('manage'); setShowSyncPanel(true) }}
               className="flex items-center gap-1 text-text-muted hover:text-teal-600 transition-colors"
