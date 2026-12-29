@@ -231,20 +231,20 @@ export default function TeamSyncSection() {
 
   return (
     <div className="max-w-4xl space-y-6">
-      <div className="flex items-center justify-between bg-white border border-border rounded-xl p-4">
-        <div>
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-border rounded-xl p-4">
+        <div className="min-w-0">
           <h3 className="font-bold text-sm text-text-primary flex items-center gap-2">
-            <Users size={16} className="text-violet-600" /> Équipe & Sync multi-postes
+            <Users size={16} className="text-violet-600 shrink-0" /> Équipe & Sync multi-postes
           </h3>
           <p className="text-xs text-text-muted mt-0.5">
             Caisse partagée <strong>MATIN / SOIR</strong> — toute action hors <strong>Seed PC</strong> est marquée par le nom de l’utilisateur.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={() => setShowSyncPanel(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-teal-600 text-white text-xs font-bold hover:bg-teal-700"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-teal-600 text-white text-xs font-bold hover:bg-teal-700 whitespace-nowrap shrink-0"
           >
             <Monitor size={13} /> {online ? 'Sync & SEED' : 'Connecter (OTP / SEED)'}
           </button>
@@ -252,7 +252,7 @@ export default function TeamSyncSection() {
             type="button"
             onClick={() => void refresh()}
             disabled={loading}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border text-xs font-semibold hover:bg-muted"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border text-xs font-semibold hover:bg-muted disabled:opacity-50 whitespace-nowrap shrink-0"
           >
             <RefreshCw size={13} className={loading ? 'animate-spin' : ''} /> Actualiser
           </button>
@@ -286,7 +286,7 @@ export default function TeamSyncSection() {
               value={enrollUrl}
               onChange={e => setEnrollUrl(e.target.value)}
               placeholder="https://api.pos.sml.boutique"
-              className="px-2.5 py-1.5 rounded-lg border border-border bg-white text-xs w-72"
+              className="px-2.5 py-1.5 rounded-lg border border-border bg-white text-xs w-full sm:w-72 min-w-0"
             />
             <button
               type="button"
@@ -320,27 +320,27 @@ export default function TeamSyncSection() {
           </h4>
           {pending.map(req => (
             <div key={req.device_id} className="flex flex-wrap items-center justify-between gap-3 bg-white border border-amber-200 rounded-lg p-3">
-              <div className="flex items-center gap-2.5">
+              <div className="flex items-center gap-2.5 min-w-0">
                 {deviceIcon(req.platform)}
-                <div>
+                <div className="min-w-0">
                   <p className="text-sm font-semibold">{req.display_name || req.username} · {req.name}</p>
                   <p className="text-[11px] text-text-muted">{req.platform} · Code écran : <strong className="font-mono text-violet-900">{req.match_code || '—'}</strong></p>
                 </div>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
                 {req.code ? (
                   <>
                     <button
                       type="button"
                       onClick={() => void handleDeny(req.device_id)}
-                      className="px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-800 text-xs font-bold hover:bg-rose-100"
+                      className="shrink-0 whitespace-nowrap px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-800 text-xs font-bold hover:bg-rose-100"
                     >
                       Refuser
                     </button>
                     <button
                       type="button"
                       onClick={() => void handleApprove(req.device_id, req.code)}
-                      className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700"
+                      className="shrink-0 whitespace-nowrap px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700"
                     >
                       Autoriser
                     </button>
@@ -353,13 +353,13 @@ export default function TeamSyncSection() {
                       placeholder="Code 16 car."
                       value={codes[req.device_id] ?? ''}
                       onChange={e => setCodes(prev => ({ ...prev, [req.device_id]: e.target.value.trim().toLowerCase() }))}
-                      className="px-2.5 py-1.5 rounded-lg border border-border text-xs font-mono w-36"
+                      className="px-2.5 py-1.5 rounded-lg border border-border text-xs font-mono w-36 min-w-0"
                     />
                     <button
                       type="button"
                       disabled={!/^[a-f0-9]{16}$/.test(codes[req.device_id] ?? '')}
                       onClick={() => void handleApprove(req.device_id)}
-                      className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold disabled:opacity-40 hover:bg-emerald-700"
+                      className="shrink-0 whitespace-nowrap px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold disabled:opacity-40 hover:bg-emerald-700"
                     >
                       Autoriser
                     </button>
@@ -450,16 +450,16 @@ export default function TeamSyncSection() {
 
       {/* Team Users & Permission Matrix */}
       <div className="bg-white border border-border rounded-xl overflow-hidden">
-        <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-muted/40">
-          <div className="flex items-center gap-2">
-            <Shield size={15} className="text-violet-600" />
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-border bg-muted/40">
+          <div className="flex items-center gap-2 min-w-0">
+            <Shield size={15} className="text-violet-600 shrink-0" />
             <span className="font-bold text-xs uppercase tracking-wider">Utilisateurs & niveaux de contrôle</span>
           </div>
           {online && (
             <button
               type="button"
               onClick={() => setShowCreate(v => !v)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-violet-600 text-white text-xs font-bold hover:bg-violet-700"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-violet-600 text-white text-xs font-bold hover:bg-violet-700 whitespace-nowrap shrink-0"
             >
               <UserPlus size={13} /> Ajouter
             </button>
@@ -467,45 +467,47 @@ export default function TeamSyncSection() {
         </div>
 
         {showCreate && (
-          <form onSubmit={e => void handleCreateUser(e)} className="p-4 border-b border-border bg-violet-50/40 grid grid-cols-1 sm:grid-cols-4 gap-2.5">
-            <input
-              required
-              placeholder="Nom affiché (ex. Amira)"
-              value={form.displayName}
-              onChange={e => setForm(f => ({ ...f, displayName: e.target.value }))}
-              className="px-2.5 py-1.5 rounded-lg border border-border text-xs bg-white"
-            />
-            <input
-              required
-              placeholder="E-mail ou identifiant (ex. hamdi@gmail.com)"
-              value={form.username}
-              onChange={e => setForm(f => ({ ...f, username: e.target.value }))}
-              className="px-2.5 py-1.5 rounded-lg border border-border text-xs bg-white"
-            />
-            <input
-              type="password"
-              placeholder="Mot de passe (optionnel — QR auto)"
-              value={form.password}
-              onChange={e => setForm(f => ({ ...f, password: e.target.value }))}
-              className="px-2.5 py-1.5 rounded-lg border border-border text-xs bg-white"
-            />
-            <div className="flex gap-2">
+          <form onSubmit={e => void handleCreateUser(e)} className="p-4 border-b border-border bg-violet-50/40 space-y-2.5">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+              <input
+                required
+                placeholder="Nom affiché (ex. Amira)"
+                value={form.displayName}
+                onChange={e => setForm(f => ({ ...f, displayName: e.target.value }))}
+                className="w-full min-w-0 px-3 py-2 rounded-lg border border-border text-xs bg-white"
+              />
+              <input
+                required
+                placeholder="E-mail ou identifiant (ex. hamdi@gmail.com)"
+                value={form.username}
+                onChange={e => setForm(f => ({ ...f, username: e.target.value }))}
+                className="w-full min-w-0 px-3 py-2 rounded-lg border border-border text-xs bg-white"
+              />
+              <input
+                type="password"
+                placeholder="Mot de passe (optionnel — QR auto)"
+                value={form.password}
+                onChange={e => setForm(f => ({ ...f, password: e.target.value }))}
+                className="w-full min-w-0 px-3 py-2 rounded-lg border border-border text-xs bg-white"
+              />
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-2.5">
               <select
                 value={form.role}
                 onChange={e => setForm(f => ({ ...f, role: e.target.value as TeamRole }))}
-                className="flex-1 px-2 py-1.5 rounded-lg border border-border text-xs bg-white"
+                className="min-w-0 flex-1 sm:flex-none sm:w-64 max-w-full px-3 py-2 rounded-lg border border-border text-xs bg-white"
               >
-                <option value="cashier">Caissier</option>
-                <option value="manager">Responsable (complet)</option>
-                <option value="boss">Accès Patron (lecture seule)</option>
-                <option value="admin">Admin</option>
+                <option value="cashier">{ROLE_LABEL.cashier}</option>
+                <option value="manager">{ROLE_LABEL.manager}</option>
+                <option value="boss">{ROLE_LABEL.boss}</option>
+                <option value="admin">{ROLE_LABEL.admin}</option>
               </select>
               <button
                 type="submit"
                 disabled={loading}
-                className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 whitespace-nowrap"
+                className="shrink-0 inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 disabled:opacity-50 whitespace-nowrap"
               >
-                Créer + QR
+                <QrCode size={13} /> Créer + QR
               </button>
             </div>
           </form>
@@ -520,22 +522,22 @@ export default function TeamSyncSection() {
             users.map(user => (
               <div key={user.id} className={cn('p-4 space-y-2.5', !user.active && 'opacity-60 bg-slate-50')}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
                     <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-violet-100 text-violet-900">
                       {user.displayName}
                     </span>
-                    <span className="text-xs text-text-muted">@{user.username}</span>
+                    <span className="text-xs text-text-muted break-all">@{user.username}</span>
                     {!user.active && (
                       <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800">
                         Désactivé
                       </span>
                     )}
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
                     <select
                       value={user.role}
                       onChange={e => void handleRoleChange(user, e.target.value as TeamRole)}
-                      className="px-2 py-1 rounded-lg border border-border text-xs bg-white"
+                      className="min-w-0 max-w-full px-2.5 py-1.5 rounded-lg border border-border text-xs bg-white"
                     >
                       <option value="cashier">{ROLE_LABEL.cashier}</option>
                       <option value="manager">{ROLE_LABEL.manager}</option>
@@ -545,7 +547,7 @@ export default function TeamSyncSection() {
                     <button
                       type="button"
                       onClick={() => void handleSetupTotp(user)}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-900 text-[11px] font-bold hover:bg-emerald-100"
+                      className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-900 text-[11px] font-bold hover:bg-emerald-100"
                       title="Activer / afficher le QR code Google Authenticator (OTP 6 chiffres)"
                     >
                       <QrCode size={12} /> OTP (QR)
@@ -553,7 +555,7 @@ export default function TeamSyncSection() {
                     <button
                       type="button"
                       onClick={() => void handleInvite(user)}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-violet-200 bg-violet-50 text-violet-900 text-[11px] font-bold hover:bg-violet-100"
+                      className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-violet-200 bg-violet-50 text-violet-900 text-[11px] font-bold hover:bg-violet-100"
                       title="Créer un code d’invitation à usage unique (10 min)"
                     >
                       <QrCode size={12} /> Inviter
@@ -561,7 +563,7 @@ export default function TeamSyncSection() {
                     <button
                       type="button"
                       onClick={() => setResetUserId(resetUserId === user.id ? null : user.id)}
-                      className="p-1.5 rounded-lg border border-border hover:bg-muted"
+                      className="shrink-0 p-1.5 rounded-lg border border-border hover:bg-muted"
                       title="Réinitialiser le mot de passe"
                     >
                       <KeyRound size={13} />
@@ -570,7 +572,7 @@ export default function TeamSyncSection() {
                       type="button"
                       onClick={() => void handleToggleActive(user)}
                       className={cn(
-                        'p-1.5 rounded-lg border text-xs',
+                        'shrink-0 p-1.5 rounded-lg border text-xs',
                         user.active ? 'border-rose-200 text-rose-700 hover:bg-rose-50' : 'border-emerald-200 text-emerald-700 hover:bg-emerald-50'
                       )}
                       title={user.active ? 'Désactiver' : 'Réactiver'}
@@ -581,18 +583,18 @@ export default function TeamSyncSection() {
                 </div>
 
                 {resetUserId === user.id && (
-                  <div className="flex items-center gap-2 pt-1">
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
                     <input
                       type="password"
                       placeholder="Nouveau mot de passe (8+ car.)"
                       value={resetPassword}
                       onChange={e => setResetPassword(e.target.value)}
-                      className="px-2.5 py-1 rounded-lg border border-border text-xs w-56"
+                      className="w-full sm:w-56 min-w-0 px-2.5 py-1.5 rounded-lg border border-border text-xs bg-white"
                     />
                     <button
                       type="button"
                       onClick={() => void handleResetPassword(user.id)}
-                      className="px-3 py-1 rounded-lg bg-violet-600 text-white text-xs font-bold"
+                      className="shrink-0 whitespace-nowrap px-3 py-1.5 rounded-lg bg-violet-600 text-white text-xs font-bold hover:bg-violet-700"
                     >
                       Valider
                     </button>
@@ -637,11 +639,11 @@ export default function TeamSyncSection() {
             <div className="p-5 text-xs text-text-muted text-center">Aucun appareil enregistré.</div>
           ) : (
             devices.map(dev => (
-              <div key={dev.device_id} className="flex items-center justify-between gap-3 px-4 py-3">
-                <div className="flex items-center gap-3">
+              <div key={dev.device_id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                <div className="flex items-center gap-3 min-w-0">
                   {deviceIcon(dev.platform)}
-                  <div>
-                    <div className="flex items-center gap-2">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-semibold">{dev.name}</span>
                       {dev.is_seed_pc && (
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-violet-100 text-violet-900">
@@ -669,7 +671,7 @@ export default function TeamSyncSection() {
                   <button
                     type="button"
                     onClick={() => void handleRevoke(dev.device_id, dev.name)}
-                    className="px-2.5 py-1 rounded-lg border border-rose-200 text-rose-700 text-xs font-semibold hover:bg-rose-50"
+                    className="shrink-0 whitespace-nowrap px-2.5 py-1.5 rounded-lg border border-rose-200 text-rose-700 text-xs font-semibold hover:bg-rose-50"
                   >
                     Révoquer
                   </button>
