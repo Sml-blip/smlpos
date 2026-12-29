@@ -10,7 +10,7 @@ import type { Pool } from './db.ts'
 import { registerSeedRoutes } from './seed.ts'
 import { registerSync2Routes } from './sync2.ts'
 
-export type Config = { pc3Id?:string; pc3Hash?:string; privateKey: string; issuer: string; keyId: string; minimumVersion: string; liveWrites: boolean; syncUrl: string; seedStaging?:boolean; sync2Enabled?:boolean; sync2Push?:boolean; allowProdWrites?:boolean; allowProdSeed?:boolean; stagingOnly?:boolean; autoApproveTeamDevices?:boolean; maxActiveDevices?:number }
+export type Config = { pc3Id?:string; pc3Hash?:string; privateKey: string; issuer: string; keyId: string; minimumVersion: string; liveWrites: boolean; syncUrl: string; seedStaging?:boolean; sync2Enabled?:boolean; sync2Push?:boolean; allowProdWrites?:boolean; allowProdSeed?:boolean; stagingOnly?:boolean; autoApproveTeamDevices?:boolean; maxActiveDevices?:number; allowFirstAdminClaim?:boolean }
 export const PERMISSION_KEYS = ['sell','shifts','refunds','inventory','purchases','treasury','users'] as const
 export type PermissionKey = typeof PERMISSION_KEYS[number]
 export type Permissions = Record<PermissionKey, boolean>
@@ -68,11 +68,23 @@ const loginSchema = z.object({ username: z.string().min(1).max(80), password: z.
 const identifier = (value: string) => `"${value}"` // Only called after registry whitelist validation.
 
 export function createApp(pool: Pool, config: Config) {
-  const configured = !!config.pc3Id && uuid7.safeParse(config.pc3Id).success &&
+  const staticConfigured = !!config.pc3Id && uuid7.safeParse(config.pc3Id).success &&
     !!config.pc3Hash && /^[a-f0-9]{64}$/.test(config.pc3Hash)
+  let pc3Id: string | null = staticConfigured ? config.pc3Id!.toLowerCase() : null
+  let pc3Hash: string | null = staticConfigured ? config.pc3Hash! : null
+  const allowClaim = config.allowFirstAdminClaim === true
+  const isConfigured = () => !!pc3Id && !!pc3Hash
+  async function loadClaimedPc3() {
+    if (isConfigured() || !allowClaim) return
+    const row = (await pool.query("SELECT id,credential_hash FROM devices WHERE approved_by=id AND revoked_at IS NULL AND credential_hash IS NOT NULL ORDER BY approved_at ASC LIMIT 1")).rows[0]
+    if (row && uuid7.safeParse(row.id).success && /^[a-f0-9]{64}$/.test(String(row.credential_hash))) {
+      pc3Id = String(row.id).toLowerCase()
+      pc3Hash = String(row.credential_hash)
+    }
+  }
   // Explicit rehearsal only. Read support must never imply a right to upload.
-  const rehearsal = config.stagingOnly===true && configured
-  const prodWrites = configured && config.allowProdWrites===true
+  const rehearsal = config.stagingOnly===true && staticConfigured
+  const prodWrites = (staticConfigured || allowClaim) && config.allowProdWrites===true
   const seedEnabled = (rehearsal && config.seedStaging===true) || (prodWrites && config.allowProdSeed===true)
   const pushEnabled = (rehearsal || prodWrites) && config.sync2Enabled===true && config.sync2Push===true
   const autoApprove = config.autoApproveTeamDevices===true
@@ -102,7 +114,8 @@ export function createApp(pool: Pool, config: Config) {
   })
   app.get('/health',async c=>{
     await pool.query('SELECT 1')
-    return c.json({ok:true,stage:'staging',schemaVersion:1,minClientVersion:config.minimumVersion,liveWritesEnabled:config.liveWrites,seedingEnabled:false,seedStagingEnabled:seedEnabled,sync2PushEnabled:pushEnabled,sync2Enabled:config.sync2Enabled===true,stagingOnly:config.stagingOnly===true,autoApproveTeamDevices:autoApprove,maxActiveDevices:maxDevices})
+    await loadClaimedPc3()
+    return c.json({ok:true,stage:'staging',schemaVersion:1,minClientVersion:config.minimumVersion,liveWritesEnabled:config.liveWrites,seedingEnabled:false,seedStagingEnabled:seedEnabled,sync2PushEnabled:pushEnabled,sync2Enabled:config.sync2Enabled===true,stagingOnly:config.stagingOnly===true,autoApproveTeamDevices:autoApprove,maxActiveDevices:maxDevices,seedPcClaimed:isConfigured(),allowFirstAdminClaim:allowClaim})
   })
   app.get('/.well-known/jwks.json',c=>c.json({keys:[jwk]}))
   app.post('/auth/login',async c=>{
@@ -127,22 +140,36 @@ export function createApp(pool: Pool, config: Config) {
       const device=(await client.query('SELECT * FROM devices WHERE id=$1 FOR UPDATE',[data.deviceId])).rows[0]
       if(device && (device.user_id!==user.id || device.revoked_at)) throw new ApiError(403,'DEVICE_REVOKED','Appareil non autorisé')
       const secretHash=digest(data.deviceSecret)
-      if(!configured || !config.pc3Id || !config.pc3Hash)
+      await loadClaimedPc3()
+      let claimingPrimary=false
+      let effPc3Id=pc3Id
+      let effPc3Hash=pc3Hash
+      if(!effPc3Id || !effPc3Hash) {
+        if(allowClaim && user.role==='admin' && data.platform==='windows') {
+          const existingCount=Number((await client.query('SELECT count(*) n FROM devices')).rows[0].n)
+          if(existingCount===0) {
+            effPc3Id=data.deviceId
+            effPc3Hash=secretHash
+            claimingPrimary=true
+          }
+        }
+      }
+      if(!effPc3Id || !effPc3Hash)
         throw new ApiError(503,'PC3_REQUIRED','Poste principal non configuré')
-      const primary=data.deviceId===config.pc3Id.toLowerCase()
-      if(primary && (user.role!=='admin' || data.platform!=='windows' || secretHash!==config.pc3Hash))
+      const primary=data.deviceId===effPc3Id
+      if(primary && (user.role!=='admin' || data.platform!=='windows' || secretHash!==effPc3Hash))
         throw new ApiError(403,'PC3_REQUIRED','Identité du poste principal invalide')
       if(device && (device.credential_hash!==secretHash || device.platform!==data.platform || !device.approved_at ||
-          device.approved_by!==config.pc3Id.toLowerCase()))
+          device.approved_by!==effPc3Id))
         throw new ApiError(403,'DEVICE_MISMATCH','Identité non approuvée')
       if(!device) {
         const count=Number((await client.query('SELECT count(*) n FROM devices WHERE revoked_at IS NULL')).rows[0].n)
         if(count>=maxDevices) throw new ApiError(409,'DEVICE_LIMIT',`Limite atteinte (${maxDevices} appareils actifs)`)
         if(!primary) {
-          const owner=await client.query("SELECT 1 FROM devices d JOIN app_users u ON u.id=d.user_id WHERE d.id=$1 AND d.credential_hash=$2 AND d.approved_by=d.id AND d.approved_at IS NOT NULL AND d.revoked_at IS NULL AND u.active AND u.role='admin'",[config.pc3Id,config.pc3Hash])
+          const owner=await client.query("SELECT 1 FROM devices d JOIN app_users u ON u.id=d.user_id WHERE d.id=$1 AND d.credential_hash=$2 AND d.approved_by=d.id AND d.approved_at IS NOT NULL AND d.revoked_at IS NULL AND u.active AND u.role='admin'",[effPc3Id,effPc3Hash])
           if(!owner.rowCount)throw new ApiError(403,'PC3_REQUIRED','Connectez le poste principal')
           if(autoApprove) {
-            await client.query("INSERT INTO devices(id,user_id,name,platform,client_version,credential_hash,approved_by,approved_at) VALUES($1,$2,$3,$4,$5,$6,$7,now())",[data.deviceId,user.id,data.deviceName,data.platform,version,secretHash,config.pc3Id.toLowerCase()])
+            await client.query("INSERT INTO devices(id,user_id,name,platform,client_version,credential_hash,approved_by,approved_at) VALUES($1,$2,$3,$4,$5,$6,$7,now())",[data.deviceId,user.id,data.deviceName,data.platform,version,secretHash,effPc3Id])
           } else {
             await client.query("DELETE FROM device_requests WHERE requested_at<=now()-interval '15 minutes'")
             const queued=await client.query('SELECT count(*) n FROM device_requests WHERE user_id=$1 AND device_id<>$2',[user.id,data.deviceId])
@@ -166,9 +193,10 @@ export function createApp(pool: Pool, config: Config) {
       refresh=randomBytes(48).toString('base64url')
       await client.query("INSERT INTO refresh_sessions(token_hash,user_id,device_id,expires_at) VALUES($1,$2,$3,now()+interval '30 days')",[digest(refresh),user.id,data.deviceId])
       await client.query('COMMIT')
+      if(claimingPrimary) { pc3Id=effPc3Id; pc3Hash=effPc3Hash }
     } catch(error) {await client.query('ROLLBACK');throw error} finally{client.release()}
     attempts.delete(bucket)
-    const isSeedPc = configured && data.deviceId===config.pc3Id?.toLowerCase()
+    const isSeedPc = isConfigured() && data.deviceId===pc3Id
     return c.json({
       accessToken:await accessToken(user.id,data.deviceId,user.role),
       refreshToken:refresh,expiresIn:600,syncUrl:config.syncUrl,
@@ -180,18 +208,19 @@ export function createApp(pool: Pool, config: Config) {
   })
   app.post('/auth/refresh',async c=>{
     requireVersion(c.req.header('X-Client-Version')??'',config.minimumVersion)
-    if(!configured)throw new ApiError(503,'PC3_REQUIRED','PC 3 requis')
+    await loadClaimedPc3()
+    if(!isConfigured())throw new ApiError(503,'PC3_REQUIRED','PC 3 requis')
     const input=z.object({refreshToken:z.string().min(32).max(256)}).strict().parse(await c.req.json())
     const client=await pool.connect();let session;const refresh=randomBytes(48).toString('base64url')
     try{
       await client.query('BEGIN')
-      session=(await client.query(`SELECT s.user_id,s.device_id,u.role,u.username,u.display_name,u.permissions_json FROM refresh_sessions s JOIN app_users u ON u.id=s.user_id JOIN devices d ON d.id=s.device_id WHERE s.token_hash=$1 AND s.expires_at>now() AND u.active=true AND d.revoked_at IS NULL AND d.user_id=s.user_id AND d.approved_by=$2 AND d.approved_at IS NOT NULL AND d.credential_hash IS NOT NULL AND (d.id<>$2 OR d.credential_hash=$3) FOR UPDATE OF s`,[digest(input.refreshToken),config.pc3Id??null,config.pc3Hash??null])).rows[0]
+      session=(await client.query(`SELECT s.user_id,s.device_id,u.role,u.username,u.display_name,u.permissions_json FROM refresh_sessions s JOIN app_users u ON u.id=s.user_id JOIN devices d ON d.id=s.device_id WHERE s.token_hash=$1 AND s.expires_at>now() AND u.active=true AND d.revoked_at IS NULL AND d.user_id=s.user_id AND d.approved_by=$2 AND d.approved_at IS NOT NULL AND d.credential_hash IS NOT NULL AND (d.id<>$2 OR d.credential_hash=$3) FOR UPDATE OF s`,[digest(input.refreshToken),pc3Id,pc3Hash])).rows[0]
       if(!session)throw new ApiError(401,'SESSION_EXPIRED','Reconnectez cet appareil')
       await client.query('DELETE FROM refresh_sessions WHERE token_hash=$1',[digest(input.refreshToken)])
       await client.query("INSERT INTO refresh_sessions(token_hash,user_id,device_id,expires_at) VALUES($1,$2,$3,now()+interval '30 days')",[digest(refresh),session.user_id,session.device_id])
       await client.query('COMMIT')
     }catch(error){await client.query('ROLLBACK');throw error}finally{client.release()}
-    const isSeedPc = configured && String(session.device_id).toLowerCase()===config.pc3Id?.toLowerCase()
+    const isSeedPc = isConfigured() && String(session.device_id).toLowerCase()===pc3Id
     return c.json({
       accessToken:await accessToken(session.user_id,session.device_id,session.role),
       refreshToken:refresh,expiresIn:600,syncUrl:config.syncUrl,
@@ -210,19 +239,20 @@ export function createApp(pool: Pool, config: Config) {
   app.use('/sync2/*',async(c,next)=>{await authenticate(c);await next()})
   async function authenticate(c: Context<{ Variables: { identity: Identity } }>) {
     requireVersion(c.req.header('X-Client-Version')??'',config.minimumVersion)
-    if(!configured)throw new ApiError(503,'PC3_REQUIRED','PC 3 requis')
+    await loadClaimedPc3()
+    if(!isConfigured())throw new ApiError(503,'PC3_REQUIRED','PC 3 requis')
     let identity:Identity
     try {
       const {payload}=await jwtVerify((c.req.header('Authorization')??'').replace(/^Bearer /,''),publicKey,{algorithms:['RS256'],issuer:config.issuer,audience:'powersync'})
       if(payload.enrollment!==1)throw new Error('Legacy session')
       identity={userId:uuid7.parse(payload.sub),deviceId:uuid7.parse(payload.device_id),role:String(payload.role)}
     }catch{throw new ApiError(401,'AUTH_REQUIRED','Connexion requise')}
-    const row=(await pool.query('SELECT d.id,u.role FROM devices d JOIN app_users u ON u.id=d.user_id WHERE d.id=$1 AND d.user_id=$2 AND d.revoked_at IS NULL AND u.active=true AND d.approved_by=$3 AND d.approved_at IS NOT NULL AND d.credential_hash IS NOT NULL AND (d.id<>$3 OR d.credential_hash=$4)',[identity.deviceId,identity.userId,config.pc3Id??null,config.pc3Hash??null])).rows[0]
+    const row=(await pool.query('SELECT d.id,u.role FROM devices d JOIN app_users u ON u.id=d.user_id WHERE d.id=$1 AND d.user_id=$2 AND d.revoked_at IS NULL AND u.active=true AND d.approved_by=$3 AND d.approved_at IS NOT NULL AND d.credential_hash IS NOT NULL AND (d.id<>$3 OR d.credential_hash=$4)',[identity.deviceId,identity.userId,pc3Id,pc3Hash])).rows[0]
     if(!row)throw new ApiError(403,'DEVICE_REVOKED','Appareil non autorisé')
     identity.role=row.role;c.set('identity',identity)
   }
   function isPc3(identity: Identity) {
-    return configured && identity.role==='admin' && identity.deviceId===config.pc3Id?.toLowerCase()
+    return isConfigured() && identity.role==='admin' && identity.deviceId===pc3Id
   }
   function requirePc3(identity: Identity) {
     if(!isPc3(identity))
@@ -288,7 +318,7 @@ export function createApp(pool: Pool, config: Config) {
       const pc=await client.query(`SELECT 1 FROM devices d JOIN app_users u ON u.id=d.user_id
         WHERE d.id=$1 AND d.user_id=$2 AND d.revoked_at IS NULL AND d.approved_by=d.id
         AND d.credential_hash=$3 AND u.active AND u.role='admin' FOR UPDATE OF d,u`,
-        [identity.deviceId,identity.userId,config.pc3Hash])
+        [identity.deviceId,identity.userId,pc3Hash])
       if(!pc.rowCount)throw new ApiError(403,'PC3_REQUIRED','Poste principal requis')
       const pending=(await client.query(`SELECT r.* FROM device_requests r JOIN app_users u ON u.id=r.user_id
         WHERE r.device_id=$1 AND r.requested_at>now()-interval '15 minutes' AND u.active FOR UPDATE OF r,u`,[id])).rows[0]

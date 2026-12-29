@@ -20,6 +20,7 @@ const app=createApp(pool,{
  stagingOnly:process.env.STAGING_ONLY==='true',
  autoApproveTeamDevices:process.env.AUTO_APPROVE_TEAM_DEVICES==='true',
  maxActiveDevices:process.env.MAX_ACTIVE_DEVICES ? Number(process.env.MAX_ACTIVE_DEVICES) : 10,
+ allowFirstAdminClaim:process.env.ALLOW_FIRST_ADMIN_CLAIM==='true',
 })
 const server=serve({fetch:app.fetch,port:Number(process.env.PORT??3000),hostname:'0.0.0.0'})
 for(const signal of ['SIGTERM','SIGINT'])process.on(signal,()=>{server.close(()=>{void pool.end().then(()=>process.exit(0))})})
