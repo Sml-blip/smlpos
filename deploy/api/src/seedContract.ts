@@ -4,7 +4,7 @@ import references from '../schema/references.json' with {type:'json'}
 
 const sha256=z.string().regex(/^[0-9a-f]{64}$/)
 const integerString=z.string().regex(/^-?(0|[1-9]\d*)$/).max(40)
-const timestamp=z.iso.datetime({offset:true})
+const timestamp=z.string().datetime({offset:true})
 export const seedRowSchema=z.object({
  table:z.string().max(80),id:uuid7,data:z.record(z.string(),z.unknown()),
  sourceCreatedAt:timestamp.nullable(),sourceUpdatedAt:timestamp.nullable(),
