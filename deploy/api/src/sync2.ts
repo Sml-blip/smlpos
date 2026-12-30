@@ -142,7 +142,7 @@ export function registerSync2Routes(app:App,pool:Pool,enabled:boolean,seedEnable
   if(!pushEnabled)throw new ApiError(503,'PUSH_LOCKED','Envoi verrouillé')
   const identity=c.get('identity')
   if(identity.role==='boss')throw new ApiError(403,'READ_ONLY_BOSS','Accès Patron en lecture seule')
-  const input=z.object({ops:z.array(pushOp).min(1).max(500)}).strict().parse(await c.req.json());const results=[]
+  const input=z.object({ops:z.array(pushOp).min(1).max(500),atomic:z.boolean().optional(),checkoutId:z.string().max(128).optional()}).strict().parse(await c.req.json());const results=[]
   for(const op of input.ops){
    results.push(await tx(pool,async client=>{
     const hash=digest(canonical(op));const oldOp=(await client.query('SELECT device_id,payload_hash,result FROM sync2_operations WHERE op_id=$1',[op.opId])).rows[0]
