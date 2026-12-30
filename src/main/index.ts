@@ -4956,7 +4956,6 @@ function setupIpcHandlers() {
 
   // ── Ventes: Exchange ──────────────────────────────────────────────────────
   ipcMain.handle('ventes:exchange', (_e, venteId: string, payload: Record<string, unknown>) => {
-    requireReversal(db)
     const vente = db.prepare(`SELECT * FROM ventes WHERE id=?`).get(venteId) as Record<string, unknown> | undefined
     if (!vente) return { success: false, error: 'Vente introuvable' }
     if (vente.statut === 'ANNULEE' || vente.type_vente === 'DEVIS') return { success: false, error: 'Cette vente ne peut pas être échangée' }

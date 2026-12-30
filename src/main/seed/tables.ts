@@ -31,6 +31,15 @@ export const LOCAL_ONLY_SETTING_KEYS = new Set([
   'r2_machine_id', 'r2_last_upload_at', 'r2_last_upload_key', 'r2_last_upload_error',
   'supabase_keepalive_at', 'supabase_keepalive_error', 'schema_version',
   'device_id', 'install_id', 'backend_url', 'sync_backend', 'pull_cursor', 'apply_mute', 'seed_finalized_at',
+  // Hardware-specific printer settings must stay local to each PC so sync never breaks reception printing.
+  'impression_auto_print', 'impression_copies', 'impression_largeur',
+  'impression_printer_a4', 'impression_printer_label', 'impression_printer_ticket',
+  'impression_label_connection', 'impression_label_copies', 'impression_label_density',
+  'impression_label_dpi', 'impression_label_engine', 'impression_label_gap',
+  'impression_label_height', 'impression_label_layout_json', 'impression_label_offset_x',
+  'impression_label_offset_y', 'impression_label_rotation', 'impression_label_speed',
+  'impression_label_strip_bottom', 'impression_label_strip_left', 'impression_label_strip_right',
+  'impression_label_strip_top', 'impression_label_usb_device', 'impression_label_width',
 ])
 /** Anything that looks like a credential is never uploaded, whatever its key. */
 export const SECRET_SETTING_FRAGMENTS = ['secret', 'token', 'password', 'passwd', 'pin', 'api_key', 'api-key', 'apikey', 'access_key', 'access-key', 'accesskey', 'private']

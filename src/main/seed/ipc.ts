@@ -63,6 +63,7 @@ export function registerSeedIpc(legacyQueue: () => { pending: number; failed: nu
   ipcMain.handle('sync2:reserveNumber', (_e, table: string, proposed: string) => reserveNumber(getDb(), table, proposed))
   ipcMain.handle('sync2:legacyBegin', () => UPLOAD_LOCKED ? null : legacySyncGate.begin())
   ipcMain.handle('sync2:legacyEnd', (_e, token: string) => legacySyncGate.end(String(token)))
+  let remotePrintBusy = false
   if (!UPLOAD_LOCKED) startLiveRuntime(getDb, {
     drain: () => svc().drainLiveChanges(),
     pull: async () => {
@@ -71,26 +72,42 @@ export function registerSeedIpc(legacyQueue: () => { pending: number; failed: nu
       return result
     },
     pollPrintJobs: async () => {
-      const res = await svc().pendingPrintJobs().catch(() => null)
-      if (!res || !res.jobs.length) return
-      const db = getDb()
-      const getSetting = (k: string) => (db.prepare('SELECT value FROM app_settings WHERE key=?').get(k) as { value?: string } | undefined)?.value?.trim() || ''
-      const thermalPrinter = getSetting('impression_printer_ticket')
-      const a4Printer = getSetting('impression_printer_a4')
-      for (const job of res.jobs) {
-        try {
-          const printerName = job.kind === 'thermal' ? (thermalPrinter || undefined) : (a4Printer || undefined)
-          const pageSize = job.kind === 'thermal' ? { width: 80000, height: 297000 } : 'A4'
-          await PrinterService.printHtmlInHiddenWindow(job.html, {
-            silent: true,
-            printerName,
-            pageSize,
-            printBackground: true,
-          })
-          await svc().ackPrintJob(job.id, 'printed')
-        } catch (err) {
-          await svc().ackPrintJob(job.id, 'failed', err instanceof Error ? err.message : String(err)).catch(() => {})
+      if (remotePrintBusy) return
+      const st = await svc().status(false).catch(() => null)
+      if (!st?.deviceId || st.server?.seed?.state !== 'seeded') return
+      const isSeedPc = st.server.devices?.some(d => d.device_id === st.deviceId && d.is_seed_pc) === true
+      if (!isSeedPc) return
+      remotePrintBusy = true
+      try {
+        const res = await svc().pendingPrintJobs().catch(() => null)
+        if (!res || !res.jobs.length) return
+        const db = getDb()
+        const getSetting = (k: string) => (db.prepare('SELECT value FROM app_settings WHERE key=?').get(k) as { value?: string } | undefined)?.value?.trim() || ''
+        const thermalPrinter = getSetting('impression_printer_ticket')
+        const a4Printer = getSetting('impression_printer_a4')
+        const thermalWidth = getSetting('impression_largeur') === '80' ? 80000 : 58000
+        for (const job of res.jobs) {
+          try {
+            const printerName = job.kind === 'thermal' ? (thermalPrinter || undefined) : (a4Printer || undefined)
+            const pageSize = job.kind === 'thermal' ? { width: thermalWidth, height: 297000 } : 'A4'
+            const printResult = await PrinterService.printHtmlInHiddenWindow(job.html, {
+              silent: !!printerName,
+              printerName,
+              pageSize,
+              printBackground: true,
+              timeoutMs: 60_000,
+            })
+            if (printResult.success) {
+              await svc().ackPrintJob(job.id, 'printed').catch(() => {})
+            } else {
+              await svc().ackPrintJob(job.id, 'failed', printResult.error || 'Impression refusée par le pilote Windows').catch(() => {})
+            }
+          } catch (err) {
+            await svc().ackPrintJob(job.id, 'failed', err instanceof Error ? err.message : String(err)).catch(() => {})
+          }
         }
+      } finally {
+        remotePrintBusy = false
       }
     },
   })

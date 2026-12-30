@@ -186,7 +186,20 @@ export function registerSync2Routes(app:App,pool:Pool,enabled:boolean,seedEnable
     if(previous?.deleted && op.op!=='DELETE')return reject('ROW_DELETED','Une ligne supprimée ne peut pas être ressuscitée')
     if(op.baseVersion && previous && BigInt(op.baseVersion)>BigInt(previous.version))return reject('INVALID_VERSION','Version serveur inconnue')
     const frozen=immutable.has(op.table)||(op.table==='documents'&&['FACTURE','AVOIR'].includes(String(previous?.payload.type_document)))
-    if(frozen && previous && (op.op==='DELETE'||canonical(business(previous.payload))!==canonical(business(op.payload))))return reject('IMMUTABLE_ROW','Historique immuable : créez une correction')
+    if(frozen && previous && (op.op==='DELETE'||canonical(business(previous.payload))!==canonical(business(op.payload)))){
+     // Allow legitimate audited sale cancellation (ACTIVE -> ANNULEE) and exchange updates on ventes.
+     let allowedSaleTransition=false
+     if(op.table==='ventes' && op.op!=='DELETE'){
+      const prev=business(previous.payload),next=business(op.payload)
+      const cancelFields=new Set(['statut','annule_par','annule_at','annule_motif','montant_rembourse','mode_remboursement','avoir_id'])
+      const exchangeFields=new Set(['sous_total','total_remises','total_ttc','montant_encaisse_initial'])
+      const changedKeys=new Set([...Object.keys(prev),...Object.keys(next)].filter(k=>canonical(prev[k])!==canonical(next[k])))
+      const isCancel=next.statut==='ANNULEE' && [...changedKeys].every(k=>cancelFields.has(k))
+      const isExchange=prev.statut!=='ANNULEE' && next.statut!=='ANNULEE' && [...changedKeys].every(k=>exchangeFields.has(k))
+      allowedSaleTransition=isCancel || isExchange
+     }
+     if(!allowedSaleTransition)return reject('IMMUTABLE_ROW','Historique immuable : créez une correction')
+    }
     if(op.table==='stock_movements' && op.op==='DELETE')return reject('IMMUTABLE_ROW','Un mouvement de stock ne peut pas être supprimé')
     if(op.table==='shifts' && op.op!=='DELETE' && !op.payload.ended_at && !previous){
      const open=(await client.query("SELECT row_id FROM sync2_records WHERE table_name='shifts' AND deleted=false AND row_id<>$1 AND (payload->>'ended_at' IS NULL OR payload->>'ended_at'='') LIMIT 1",[op.rowId])).rows[0]

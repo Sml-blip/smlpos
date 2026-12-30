@@ -55,7 +55,8 @@ interface TeamAttributionBadgeProps {
 }
 
 /**
- * Displays a pastel user-name badge for every record not created on the Seed PC.
+ * Displays a clear attribution pill for every synced sale/task showing
+ * whether it came from the Main PC (Seed PC) or another PC / Android / user.
  */
 export default function TeamAttributionBadge({
   operatorName,
@@ -77,24 +78,26 @@ export default function TeamAttributionBadge({
     }
   }, [deviceId])
 
-  if (!deviceId && !deviceLabel) return null
+  if (!deviceId && !deviceLabel && !operatorName) return null
   const normalizedDevice = deviceId?.toLowerCase() ?? null
-  const effectiveSeed = (seedDeviceId ?? meta?.seedDeviceId ?? meta?.localDeviceId)?.toLowerCase() ?? null
-
-  if (!deviceLabel) {
-    if (!normalizedDevice || !effectiveSeed || normalizedDevice === effectiveSeed) return null
-  }
+  const effectiveSeed = (seedDeviceId ?? meta?.seedDeviceId ?? null)?.toLowerCase() ?? null
+  const isSeed = Boolean(normalizedDevice && effectiveSeed && normalizedDevice === effectiveSeed)
 
   const resolvedDeviceName =
     deviceLabel ??
     (normalizedDevice ? meta?.deviceNames[normalizedDevice] : undefined) ??
-    'Équipe'
+    (isSeed ? 'PC Principal' : normalizedDevice ? `Poste ${normalizedDevice.slice(-4).toUpperCase()}` : 'Local')
 
   return (
     <span
       title={deviceId ? `Poste : ${resolvedDeviceName} (${deviceId})` : undefined}
       className={cn(
-        'inline-flex items-center gap-1 rounded-full border border-violet-200 bg-violet-50 px-2 py-0.5 text-[10px] font-bold text-violet-900 whitespace-nowrap',
+        'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold whitespace-nowrap',
+        isSeed
+          ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+          : normalizedDevice
+            ? 'border-violet-200 bg-violet-50 text-violet-900'
+            : 'border-slate-200 bg-slate-50 text-slate-700',
         className
       )}
     >

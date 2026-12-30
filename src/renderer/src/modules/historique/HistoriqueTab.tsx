@@ -874,10 +874,7 @@ function VentesTable({
                 <td className={cn('px-4 py-2.5 font-mono text-xs font-semibold text-text-secondary', annulee && 'line-through')}>{v.numero}</td>
                 <td className="px-4 py-2.5 text-xs text-text-secondary">{formatDate(v.created_at)}</td>
                 <td className="px-4 py-2.5 text-xs font-medium">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <span>{v.operateur_nom || '—'}</span>
-                    <TeamAttributionBadge operatorName={v.operateur_nom} deviceId={(v as unknown as { device_id?: string }).device_id} />
-                  </div>
+                  <TeamAttributionBadge operatorName={v.operateur_nom} deviceId={(v as unknown as { device_id?: string }).device_id} />
                 </td>
                 <td className="px-4 py-2.5 text-center">
                   <span className={cn('inline-flex rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide', saleType.color)}>
@@ -1182,7 +1179,10 @@ function ReparationsTable({
                 <td className="px-4 py-2.5 text-xs text-text-secondary">{formatDate(r.created_at, 'dd/MM/yy HH:mm')}</td>
                 <td className="px-4 py-2.5">
                   <div className="text-xs font-medium">{r.client_nom || '—'}</div>
-                  {r.client_tel && <div className="text-xs text-text-muted font-mono">{r.client_tel}</div>}
+                  <div className="flex flex-wrap items-center gap-1 mt-0.5">
+                    {r.client_tel && <span className="text-xs text-text-muted font-mono">{r.client_tel}</span>}
+                    <TeamAttributionBadge operatorName={r.operateur_nom} deviceId={(r as unknown as { device_id?: string }).device_id} />
+                  </div>
                 </td>
                 <td className="px-4 py-2.5">
                   <div className="flex items-center gap-2">
@@ -1349,7 +1349,12 @@ function DocumentsTable({ documents, onPrint }: { documents: DocType[]; onRefres
                   {DOC_TYPE_LABELS[d.type_document] ?? d.type_document}
                 </span>
               </td>
-              <td className="px-4 py-2.5 text-xs font-medium">{d.client_nom || '—'}</td>
+              <td className="px-4 py-2.5 text-xs font-medium">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span>{d.client_nom || '—'}</span>
+                  <TeamAttributionBadge operatorName={(d as unknown as { operateur_nom?: string }).operateur_nom} deviceId={(d as unknown as { device_id?: string }).device_id} />
+                </div>
+              </td>
               <td className="px-4 py-2.5 text-xs text-text-secondary">{formatDate(d.created_at)}</td>
               <td className="px-4 py-2.5 text-right font-price font-bold">{formatPrice(documentDisplayTotal(d))}</td>
               <td className="px-4 py-2.5 text-center">

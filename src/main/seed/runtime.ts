@@ -37,7 +37,8 @@ export function startLiveRuntime(db: () => Database.Database, operations: {
         if (Date.now() >= nextPull) {
           nextPull = Date.now() + 3_000
           await operations.pull()
-          if (operations.pollPrintJobs) await operations.pollPrintJobs().catch(() => {})
+          // Run remote print polling detached so slow/stuck printers never block live sync.
+          if (operations.pollPrintJobs) void operations.pollPrintJobs().catch(() => {})
         }
       }
     } catch { /* Persisted operation errors are displayed by the monitor. */ }
