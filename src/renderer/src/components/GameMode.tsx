@@ -35,7 +35,7 @@ export function GameSettings(){
       if(action==='reset'){
         setGame(await window.api.gameReset(pin))
         setConfirmReset(false)
-        setInfo('Jeu réinitialisé · inscriptions ouvertes. Rouvrez le tirage local pour la nouvelle partie.')
+        setInfo('Compétition réinitialisée · participants conservés. Rouvrez la page locale.')
       } else if(action==='admin'){
         const origin=await window.api.gameAdmin(pin)
         setInfo('Page ouverte · '+origin+' · accès privé pendant 1 h')
@@ -58,7 +58,7 @@ export function GameSettings(){
     {game?.enabled && <>
       <p className="text-sm font-bold">{game.count} participant(s) · {game.locked?'Tirage enregistré':'Clôture le '+new Date(game.deadline).toLocaleDateString('fr-FR')}</p>
       {confirmReset && <p role="alert" className="rounded-xl bg-white p-3 text-sm text-red-900">
-        Repartir avec 0 participant ? La liste active et le podium seront retirés. Les ventes et les tirages archivés restent intacts.
+        Recommencer la compétition avec les mêmes participants ? Le podium sera retiré. Les inscriptions, ventes et anciens résultats resteront enregistrés.
       </p>}
       <form className="flex flex-wrap gap-2" onSubmit={e=>{e.preventDefault();void handle(confirmReset?'reset':'admin')}}>
         <input aria-label="PIN trésorerie" type="password" required autoComplete="off" placeholder="PIN trésorerie" className="rounded-full bg-white px-4 py-2 text-sm" value={pin} onChange={e=>setPin(e.target.value)}/>

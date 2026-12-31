@@ -56,7 +56,12 @@ export function setupGame(db: Database.Database) {
           return res.end(JSON.stringify({phone:game().contact(path.searchParams.get('entry')||'')}))
         }
         if (req.method==='POST' && path.pathname==='/action') {
-          game().change(path.searchParams.get('action')||'',path.searchParams.get('expected')||'',path.searchParams.get('entry')||'')
+          const action = path.searchParams.get('action')||''
+          if (action === 'reset') game().reset()
+          else if (['start','pick','advance'].includes(action))
+            game().competition(action,path.searchParams.get('expected')||'',
+              path.searchParams.get('match')||'',path.searchParams.get('winner')||'')
+          else game().change(action,path.searchParams.get('expected')||'',path.searchParams.get('entry')||'')
         } else if (req.method!=='GET' || req.url!=='/state') return res.writeHead(404).end()
         res.end(JSON.stringify(game().state(true)))
       } catch (e) {

@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3'
 import { randomBytes, randomUUID } from 'node:crypto'
+import { startTournament, pick as pickMatch, advance as advanceStage, type Tournament } from './gameTournament'
 
 type Entry = { id: string; name: string; phone: string; hint: string }
 type Draw = { id: string; at: number; count: number; eligible: string[]; ranking: Entry[] }
@@ -29,16 +30,23 @@ export function createGame(db: Database.Database) {
     CREATE TABLE IF NOT EXISTS game_config (
       id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL, deadline INTEGER NOT NULL, current_id TEXT
     );
-    INSERT OR IGNORE INTO game_config VALUES(1,0,0,NULL);
+    INSERT OR IGNORE INTO game_config(id,enabled,deadline,current_id) VALUES(1,0,0,NULL);
     CREATE TABLE IF NOT EXISTS game_entries (
       id TEXT PRIMARY KEY, deadline INTEGER NOT NULL, sale TEXT UNIQUE NOT NULL,
       name TEXT NOT NULL, phone TEXT NOT NULL, hint TEXT NOT NULL, deleted INTEGER DEFAULT 0
     );
     CREATE INDEX IF NOT EXISTS game_season ON game_entries(deadline,deleted);
     CREATE TABLE IF NOT EXISTS game_draws (id TEXT PRIMARY KEY, deadline INTEGER, result TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS game_tournaments (id TEXT PRIMARY KEY, deadline INTEGER NOT NULL, state TEXT NOT NULL);
   `)
+  try { db.exec('ALTER TABLE game_config ADD COLUMN tournament_id TEXT') } catch { /* already added */ }
   try { db.exec("ALTER TABLE game_entries ADD COLUMN source_type TEXT NOT NULL DEFAULT 'VENTE'") } catch { /* already added */ }
   const config = () => db.prepare('SELECT * FROM game_config WHERE id=1').get() as Config
+  const currentTournament = (): Tournament | null => {
+    const id = (config() as Config & {tournament_id?:string|null}).tournament_id
+    const row = id && db.prepare('SELECT state FROM game_tournaments WHERE id=?').get(id) as {state:string}|undefined
+    return row ? JSON.parse(row.state) as Tournament : null
+  }
   const drawById = (id: string | null): Draw | null => {
     if (!id) return null
     const row = db.prepare('SELECT result FROM game_draws WHERE id=?').get(id) as {result:string}
@@ -57,14 +65,16 @@ export function createGame(db: Database.Database) {
   }
   function state(admin = false) {
     const c = config()
+    const tournament = currentTournament()
     const draw = drawById(c.current_id)
-    const entries = !c.enabled ? [] : draw?.ranking ?? pool(c.deadline)
+    const entries = !c.enabled ? [] : tournament?.roster ?? draw?.ranking ?? pool(c.deadline)
     const publicEntry = ({id,name,hint}: Entry) => ({id,name,hint})
     return {
-      enabled: !!c.enabled, deadline:c.deadline, count:entries.length, locked:!!draw,
-      accepting: !!c.enabled && !draw && Date.now()<c.deadline,
+      enabled: !!c.enabled, deadline:c.deadline, count:entries.length, locked:!!draw || !!tournament,
+      accepting: !!c.enabled && !draw && !tournament && Date.now()<c.deadline,
       recent: draw ? [] : entries.slice(0,3).map(publicEntry),
-      participants: admin && !draw ? entries.map(publicEntry) : [],
+      participants: admin && !draw && !tournament ? entries.map(publicEntry) : [],
+      tournament: admin ? tournament : null,
       result: admin && draw ? {id:draw.id, at:draw.at, count:draw.count, podium:draw.ranking.slice(0,3).map(publicEntry)} : null
     }
   }
@@ -75,7 +85,7 @@ export function createGame(db: Database.Database) {
   }
   function join(sale: string, name: string, raw: string, sourceType = 'VENTE') {
     const c = config()
-    if (!c.enabled || c.current_id || Date.now()>=c.deadline) throw Error('Inscriptions fermées')
+    if (!c.enabled || c.current_id || currentTournament() || Date.now()>=c.deadline) throw Error('Inscriptions fermées')
     const phone = normalizePhone(raw)
     name = name.trim().replace(/\s+/g,' ')
     if (!phone || !name || name.length>80) throw Error('Vérifiez le nom et le téléphone (8 chiffres ou indicatif +).')
@@ -124,6 +134,11 @@ export function createGame(db: Database.Database) {
     db.prepare('UPDATE game_config SET current_id=? WHERE id=1').run(result.id)
   })
   function contact(id:string) {
+    const t = currentTournament()
+    if (t && t.podium.includes(id)) {
+      const row = db.prepare('SELECT phone FROM game_entries WHERE id=?').get(id) as {phone:string}|undefined
+      return row?.phone ?? null
+    }
     const c=config()
     if (!c.enabled || !c.current_id) return null
     return drawById(c.current_id)?.ranking.slice(0,3).find(p=>p.id===id)?.phone ?? null
@@ -131,11 +146,29 @@ export function createGame(db: Database.Database) {
   const reset = db.transaction(() => {
     const c = config()
     if (!c.enabled) throw Error('Activez le jeu')
-    // Retire entries without removing the sales or the immutable draw history.
-    db.prepare('UPDATE game_entries SET deleted=1 WHERE deadline=? AND deleted=0').run(c.deadline)
-    db.prepare('UPDATE game_config SET current_id=NULL, deadline=? WHERE id=1')
-      .run(new Date(new Date().getFullYear()+1,0,1).getTime())
+    // Preserve registrations and all saved match histories.
+    db.prepare('UPDATE game_config SET current_id=NULL, tournament_id=NULL WHERE id=1').run()
     return state()
   })
-  return {state, toggle, join, change:change.immediate, config, contact, reset:reset.immediate}
+  const competition = db.transaction((action:string, expected:string, matchId?:string, winner?:string) => {
+    const c = config()
+    if (!c.enabled) throw Error('Mode Jeu désactivé')
+    const current = currentTournament()
+    if ((current?.id ?? '') !== expected) throw Error('État modifié, actualisez la page')
+    let next: Tournament
+    if (action === 'start') {
+      if (current) throw Error('Compétition déjà commencée')
+      next = startTournament(pool(c.deadline).map(({id,name,hint}) => ({id,name,hint})))
+      db.prepare('INSERT INTO game_tournaments(id,deadline,state) VALUES(?,?,?)')
+        .run(next.id,c.deadline,JSON.stringify(next))
+      db.prepare('UPDATE game_config SET tournament_id=?,current_id=NULL WHERE id=1').run(next.id)
+    } else {
+      if (!current) throw Error('Commencez la compétition')
+      next = action === 'pick' ? pickMatch(current,matchId ?? '')
+        : action === 'advance' ? advanceStage(current) : (() => { throw Error('Action invalide') })()
+      db.prepare('UPDATE game_tournaments SET state=? WHERE id=?').run(JSON.stringify(next),next.id)
+    }
+    return state(true)
+  })
+  return {state, toggle, join, change:change.immediate, config, contact, reset:reset.immediate, competition:competition.immediate}
 }

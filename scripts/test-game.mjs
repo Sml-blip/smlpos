@@ -12,7 +12,7 @@ function load(name,imports={}){
  new Function('exports','require',js)(out,key=>imports[key]??req(key))
  return out
 }
-const game=load('game')
+const game=load('game',{'./gameTournament':load('gameTournament')})
 function fixture(){
  const db=new DatabaseSync(':memory:')
  db.transaction=fn=>({immediate(...args){
@@ -92,14 +92,14 @@ test('reset reopens registration, preserves sales and draw history across restar
  g.change('draw','','')
  const saved=db.prepare('SELECT result FROM game_draws').get().result
  const sales=db.prepare('SELECT * FROM ventes').all()
- assert.equal(g.reset().count,0)
+ assert.equal(g.reset().count,1)
  const next=game.createGame(db)
  assert.equal(next.state().accepting,true)
  assert.equal(next.state(true).result,null)
  assert.equal(next.join('2','A','22123456').count,1)
  assert.equal(db.prepare('SELECT result FROM game_draws').get().result,saved)
  assert.deepEqual(db.prepare('SELECT * FROM ventes').all(),sales)
- assert.equal(next.reset().count,0)
+ assert.equal(next.reset().count,1)
 })
 test('authenticated loopback server and browser page',async()=>{
  new Function(page.split('<script>')[1].split('</script>')[0])
