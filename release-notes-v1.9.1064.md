@@ -1,0 +1,1 @@
+Mode Jeu en direct : rouvrir la page du tirage depuis les paramètres réutilise la session locale active au lieu de couper l'ancien onglet. Durée prolongée à 12 heures. Les choix et la compétition enregistrés restent intacts.

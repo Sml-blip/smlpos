@@ -9,8 +9,13 @@ export function setupGame(db: Database.Database) {
   let store: ReturnType<typeof createGame> | undefined
   const game = () => store ??= createGame(db)
   let server: Server | undefined
+  let activeUrl = ''
+  let activeUntil = 0
   let attempts = 0, retryAt = 0
-  const stop = () => { server?.close(); server?.closeAllConnections(); server = undefined }
+  const stop = () => {
+    server?.close(); server?.closeAllConnections(); server = undefined
+    activeUrl = ''; activeUntil = 0
+  }
   app.on('before-quit',stop)
   ipcMain.handle('game:state', () => game().state())
   ipcMain.handle('game:toggle', (_, enabled:boolean) => {
@@ -38,10 +43,14 @@ export function setupGame(db: Database.Database) {
   })
   ipcMain.handle('game:admin', async (_, pin:string) => {
     verifyAdmin(pin)
+    if (server?.listening && activeUrl && Date.now() < activeUntil) {
+      await shell.openExternal(activeUrl)
+      return new URL(activeUrl).origin
+    }
     stop()
     let origin = ''
     const secret = randomBytes(32).toString('hex')
-    const expires = Date.now()+3600000
+    const expires = Date.now()+12*3600000
     const local = createServer((req,res)=>{
       res.setHeader('Cache-Control','no-store')
       res.setHeader('Referrer-Policy','no-referrer')
@@ -76,7 +85,9 @@ export function setupGame(db: Database.Database) {
     const address=local.address()
     if (!address || typeof address==='string') throw Error('Serveur local indisponible')
     origin='http://127.0.0.1:'+address.port
-    await shell.openExternal(origin+'/#'+secret)
+    activeUrl=origin+'/#'+secret
+    activeUntil=expires
+    await shell.openExternal(activeUrl)
     return origin
   })
 }

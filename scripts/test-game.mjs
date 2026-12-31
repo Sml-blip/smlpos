@@ -115,6 +115,10 @@ test('authenticated loopback server and browser page',async()=>{
   assert.equal(url.hostname,'127.0.0.1')
   assert.equal((await fetch(url.origin+'/state')).status,403)
   const headers={Authorization:'Bearer '+url.hash.slice(1),Origin:url.origin}
+  const firstUrl=url.href
+  await handlers['game:admin']({},'test')
+  assert.equal(url.href,firstUrl)
+  assert.equal((await fetch(url.origin+'/state',{headers})).status,200)
   handlers['game:join']({},'1','A','22123456')
   const draw=await fetch(url.origin+'/action?action=draw',{method:'POST',headers})
   assert.equal((await draw.json()).result.count,1)

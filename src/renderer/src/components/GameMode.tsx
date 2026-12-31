@@ -38,7 +38,7 @@ export function GameSettings(){
         setInfo('Compétition réinitialisée · participants conservés. Rouvrez la page locale.')
       } else if(action==='admin'){
         const origin=await window.api.gameAdmin(pin)
-        setInfo('Page ouverte · '+origin+' · accès privé pendant 1 h')
+        setInfo('Page ouverte · '+origin+' · accès privé pendant 12 h')
       } else {
         setConfirmReset(false)
         setGame(await window.api.gameToggle(!game.enabled))
